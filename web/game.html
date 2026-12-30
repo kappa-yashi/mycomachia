@@ -64,7 +64,8 @@ input[type=file]{width:100%;min-height:44px;font-size:16px}
 #d-pro fieldset{justify-content:center;margin:0}
 </style>
 <dialog id="d-new"><div class="pan"><h2>New game</h2><img class="rule" src="img/rule-mushrooms.webp" width="1100" height="97" alt=""><p>The light side moves first.</p>
-<fieldset id="f-lv"><legend>Opponent</legend><button type="button" data-v="0">Easy</button><button type="button" data-v="1">Medium</button><button type="button" data-v="2">Hard</button><button type="button" data-v="3">Two players</button></fieldset>
+<fieldset id="f-lv"><legend>How many moves the computer looks ahead</legend><button type="button" data-v="0">2</button><button type="button" data-v="1">4</button><button type="button" data-v="2">6</button><button type="button" data-v="4">8</button><button type="button" data-v="5">12</button><button type="button" data-v="3">Two players</button></fieldset>
+<p id="n-lv" role="status"></p>
 <fieldset id="f-me"><legend>You play</legend><button type="button" data-v="0">Light</button><button type="button" data-v="1">Dark</button></fieldset>
 <button class="go" id="go">Play</button></div><button type="button" class="x" aria-label="Close">×</button></dialog>
 <dialog id="d-moves"><div class="pan"><h2>Moves</h2><img class="rule" src="img/rule-mushrooms.webp" width="1100" height="97" alt=""><p>K king, Q queen, R rook, B bishop, N knight. A bare square is a pawn. x takes, + check, # checkmate.</p><ol id="list"></ol><button type="button" id="b-mok">Close</button></div><button type="button" class="x" aria-label="Close">×</button></dialog>
@@ -256,7 +257,11 @@ const store=async(mode,fn)=>new Promise((ok,no)=>{const r=indexedDB.open('mushro
 
 // ---- the game, by the rules in Blood
 const START=[4,2,3,5,6,3,2,4],KIND=[0,0,2,3,1,4,5],HIGH=[2.3,3.1,3.4,3.65,4.6,4.75],FOOT=[.69,.82,.765,.715,.75,.84];
-const LEVELS=[[2,40000,130],[3,200000,28],[14,1500000,0]],LET=['','','N','B','R','Q','K'],WORD=['','pawn','knight','bishop','rook','queen','king'];
+// how far ahead, at most how many positions, and how much its judgement is blurred. 3 is two players.
+const LEVELS=[[2,4e9,130],[4,4e9,20],[6,4e9,0],null,[8,4e9,0],[12,4e7,0]],
+// in the first moves a little blur keeps it from opening every game the same way
+opening=l=>moves.length<6?[Math.min(l[0],6),l[1],Math.max(l[2],14)]:l,
+LET=['','','N','B','R','Q','K'],WORD=['','pawn','knight','bishop','rook','queen','king'];
 let R,pos,out,hist,moves=[],set={level:1,me:0},keys=[],told='',legal=[],state=0,sel=-1,cur=-1,men=[],san=[],turn=0,thinking=0,over=false,quit=false;
 const sqName=s=>'abcdefgh'[s&7]+((s>>3)+1),at=s=>[(s&7)*2-7,7-(s>>3)*2],board=()=>new Uint8Array(R.memory.buffer,pos,64);
 function rules(){R.kn_start(pos);keys=[];san=[];for(const m of moves){san.push(name(m));told=tell(m);keys.push(new BigUint64Array(R.memory.buffer,pos+80,1)[0]);R.kn_play(pos,m)}settle()}
@@ -300,15 +305,17 @@ function knock(kind){if(hush)return;try{ac??=new AudioContext();ac.resume();cons
 
 const mine=()=>set.level===3||turn===set.me;
 function play(m){const took=apply(m,true);told=tell(m);san.push(name(m));keys.push(new BigUint64Array(R.memory.buffer,pos+80,1)[0]);R.kn_play(pos,m);moves.push(m);settle();sel=-1;setTimeout(()=>knock(over?'end':state===1?'check':took?'take':'put'),calm?0:330);save();ui();finish();if(state===1)setTimeout(()=>shout('Check'),calm?0:380);if(state===2)topple();if(!over&&!mine())setTimeout(think,calm?200:520)}
-function think(){if(over||mine())return;thinking++;ui();const id=thinking,t=performance.now();brain.onmessage=({data:d})=>{if(d.id!==thinking||mine()||over)return;const done=()=>{if(d.id===thinking)play(legal.includes(d.move)?d.move:legal[0])};setTimeout(done,Math.max(0,500-(performance.now()-t)))};brain.postMessage({moves,level:LEVELS[set.level],id})}
+// a long think cannot be interrupted, only dropped: the worker is replaced
+let brain,busy=false;const hire=()=>{brain=new Worker(url);brain.postMessage({wasm:bytes})},halt=()=>{if(busy){brain.terminate();busy=false;hire()}};
+function think(){if(over||mine())return;halt();busy=true;thinking++;ui();const id=thinking,t=performance.now();brain.onmessage=({data:d})=>{if(d.id===id)busy=false;if(d.id!==thinking||mine()||over)return;const done=()=>{if(d.id===thinking)play(legal.includes(d.move)?d.move:legal[0])};setTimeout(done,Math.max(0,500-(performance.now()-t)))};brain.postMessage({moves,level:opening(LEVELS[set.level]),id})}
 function ready(){return R&&mine()&&!over&&!$('d-new').open&&$('splash').hidden&&!men.some(m=>m.a)}
 async function touch(s){if(!ready())return;const b=board(),own=s>=0&&b[s]&&b[s]>>3===turn;
   if(sel>=0){const l=legal.filter(m=>(m&63)===sel&&(m>>6&63)===s);if(l.length){let m=l[0];if(l.length>1){const p=await ask();m=l.find(v=>(v>>12&7)===p);if(!m||!ready())return}return play(m)}}
   sel=own&&s!==sel?s:-1;dirty=shadows=true}
 function ask(){return new Promise(ok=>{const d=$('d-pro');let v=0;for(const b of d.querySelectorAll('button'))b.onclick=()=>{v=+b.dataset.v;d.close()};d.onclose=()=>ok(v);d.showModal()})}
-function undo(){if(!moves.length)return;thinking++;if(quit){quit=false;sel=-1;rebuild();save();ui();finish();if(!mine())think();return}moves.pop();if(set.level<3)while(moves.length&&moves.length%2!==set.me)moves.pop();sel=-1;rebuild();save();ui();finish();if(!mine())think()}
-const save=()=>{try{localStorage.setItem('mushroom-chess',JSON.stringify({moves,set,quit}))}catch{}};
-const LEVEL=['Easy','Medium','Hard'];
+function undo(){if(!moves.length)return;thinking++;halt();if(quit){quit=false;sel=-1;rebuild();save();ui();finish();if(!mine())think();return}moves.pop();if(set.level!==3)while(moves.length&&moves.length%2!==set.me)moves.pop();sel=-1;rebuild();save();ui();finish();if(!mine())think()}
+const save=()=>{try{localStorage.setItem('mushroom-chess',JSON.stringify({moves,set,quit,v:2}))}catch{}};
+const LEVEL=LEVELS.map(l=>l&&`Looks ${l[0]} moves ahead`),NOTE=['Easy. It sees its move and your answer, and it slips.','Medium. It sees two moves for each side.','Hard. It sees three moves for each side.','Two people take turns on this screen.','Very hard. It sees four moves for each side.','The hardest. It may think for several seconds a move, longer on a slow computer.'];
 const loser=()=>set.level===3?turn:set.me;
 function result(){if(quit&&state<2){const l=loser(),w=l?'light':'dark';return['Game over',`${set.level===3?(l?'Dark':'Light')+' gave up':'You gave up'}. The ${w} side wins.`]}if(state===2){const w=turn?'Light':'Dark';return['Checkmate',set.level===3?`The ${w.toLowerCase()} side wins.`:turn===set.me?`The ${w.toLowerCase()} side wins. Better luck next time.`:'You win!']}
   return['Draw',['Stalemate: no legal move, but no check.','Fifty moves without a capture or a pawn move.','Neither side has enough pieces left for checkmate.','The same position came up three times.'][state-3]]}
@@ -316,7 +323,7 @@ let endAt=0;
 function finish(){clearTimeout(endAt);$('end').hidden=true;if(!over)return;const[a,b]=result();$('e-head').textContent=a;$('e-text').textContent=b;endAt=setTimeout(()=>{if(over){$('end').hidden=false;$('e-new').focus()}},calm?300:state===2||quit?2300:900)}
 function shout(t){duck();const e=$('shout');e.textContent=t;e.getAnimations().forEach(a=>a.cancel());e.animate([{opacity:0,transform:'scale(.7)'},{opacity:1,transform:'scale(1)',offset:.18},{opacity:1,transform:'scale(1)',offset:.75},{opacity:0,transform:'scale(1.04)'}],{duration:1600,easing:'ease-out'})}
 function ui(){const w=turn?'Dark':'Light';let s,u=told;
-  if(over){[s,u]=result()}else{s=set.level===3?`${w} to move`:mine()?'Your move':'Thinking';if(state===1)s='Check! '+s;if(!moves.length)u=set.level===3?'Two players':`${LEVEL[set.level]} opponent`}
+  if(over){[s,u]=result()}else{s=set.level===3?`${w} to move`:mine()?'Your move':'Thinking';if(state===1)s='Check! '+s;if(!moves.length)u=set.level===3?'Two players':`${LEVEL[set.level]}`}
   $('say').textContent=s;$('sub').textContent=u;$('b-undo').disabled=$('b-moves').disabled=!moves.length;$('b-quit').disabled=over||!moves.length;
   for(const[f,k]of[['f-lv','level'],['f-me','me']])for(const b of $(f).querySelectorAll('button'))b.setAttribute('aria-pressed',+b.dataset.v===set[k]);$('f-me').hidden=set.level===3;dirty=shadows=true}
 
@@ -361,7 +368,7 @@ cv.onblur=()=>dirty=true;
 
 // ---- buttons
 for(const[f,k]of[['f-lv','level'],['f-me','me']])for(const b of $(f).querySelectorAll('button'))b.onclick=()=>{pick[k]=+b.dataset.v;choice()};
-let pick={...set};const choice=()=>{for(const[f,k]of[['f-lv','level'],['f-me','me']])for(const b of $(f).querySelectorAll('button'))b.setAttribute('aria-pressed',+b.dataset.v===pick[k]);$('f-me').hidden=pick.level===3};
+let pick={...set};const choice=()=>{for(const[f,k]of[['f-lv','level'],['f-me','me']])for(const b of $(f).querySelectorAll('button'))b.setAttribute('aria-pressed',+b.dataset.v===pick[k]);$('f-me').hidden=pick.level===3;$('n-lv').textContent=NOTE[pick.level]};
 const knobs=()=>{hush=!tune.fx;for(const[f,v]of[['f-mus',+tune.on],['f-fx',+tune.fx],['f-song',tune.game]])for(const b of $(f).querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.v===String(v));$('i-vol').value=tune.vol;try{localStorage.setItem('mycomachia-sound',JSON.stringify(tune))}catch{}music()};
 for(const[f,k]of[['f-mus','on'],['f-fx','fx'],['f-song','game']])for(const b of $(f).querySelectorAll('button'))b.onclick=()=>{const v=b.dataset.v;tune[k]=k==='game'?v:v==='1';if(k==='game')trial=v;knobs();if(k==='fx')knock('put')};
 $('i-vol').oninput=()=>{tune.vol=+$('i-vol').value;if(mus)ramp(mus.gain,tune.vol**2,.1);knobs()};$('b-sok').onclick=()=>$('d-snd').close();
@@ -378,10 +385,10 @@ $('b-menu').onclick=front;$('m-x').onclick=()=>enter();
 // the Windows program brings its own hostFull; a browser uses the page's full screen
 const full=()=>window.hostFull?hostFull():document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});
 $('m-full').hidden=!(window.hostFull||document.fullscreenEnabled&&!phone);$('m-full').onclick=full;if(window.hostFull)addEventListener('keydown',ev=>{if(ev.key==='F11'){ev.preventDefault();full()}});addEventListener('keydown',ev=>{if(ev.key==='Escape'&&lobby&&!$('m-x').hidden&&!document.querySelector('dialog[open]'))enter()});$('m-new').onclick=open;$('e-new').onclick=()=>{$('end').hidden=true;open()};$('e-look').onclick=()=>{$('end').hidden=true;cv.focus({preventScroll:true})};
-$('b-mok').onclick=()=>$('d-moves').close();$('b-moves').onclick=()=>{$('list').replaceChildren(...Array.from({length:Math.ceil(san.length/2)},(_,i)=>{const l=document.createElement('li'),n=document.createElement('b');n.textContent=i+1+'.';l.append(n);for(const k of[0,1]){const c=document.createElement('span');c.textContent=san[i*2+k]||'';l.append(c)}return l}));$('d-moves').showModal();$('list').scrollTop=1e6};$('go').onclick=()=>{set={...pick};if(set.level===3)set.me=0;thinking++;moves=[];quit=false;sel=-1;side=set.me?Math.PI:0;yaw=0;$('d-new').close();rebuild();save();ui();finish();enter();knock('put')};
+$('b-mok').onclick=()=>$('d-moves').close();$('b-moves').onclick=()=>{$('list').replaceChildren(...Array.from({length:Math.ceil(san.length/2)},(_,i)=>{const l=document.createElement('li'),n=document.createElement('b');n.textContent=i+1+'.';l.append(n);for(const k of[0,1]){const c=document.createElement('span');c.textContent=san[i*2+k]||'';l.append(c)}return l}));$('d-moves').showModal();$('list').scrollTop=1e6};$('go').onclick=()=>{set={...pick};if(set.level===3)set.me=0;thinking++;halt();moves=[];quit=false;sel=-1;side=set.me?Math.PI:0;yaw=0;$('d-new').close();rebuild();save();ui();finish();enter();knock('put')};
 $('b-undo').onclick=undo;$('q-no').onclick=()=>$('d-quit').close();
 $('b-quit').onclick=()=>{$('q-text').textContent=`The ${loser()?'light':'dark'} side will win. Undo brings the game back.`;$('d-quit').showModal()};
-$('q-yes').onclick=()=>{$('d-quit').close();if(over)return;thinking++;quit=over=true;sel=-1;save();ui();finish();topple(loser())};$('b-flip').onclick=flip;$('b-snd').onclick=$('m-snd').onclick=()=>{knobs();$('d-snd').showModal()};
+$('q-yes').onclick=()=>{$('d-quit').close();if(over)return;thinking++;halt();quit=over=true;sel=-1;save();ui();finish();topple(loser())};$('b-flip').onclick=flip;$('b-snd').onclick=$('m-snd').onclick=()=>{knobs();$('d-snd').showModal()};
 $('b-back').onclick=$('m-back').onclick=()=>{$('i-turn').value=back.turn;$('i-high').value=back.high;bg();$('d-back').showModal()};$('b-ok').onclick=()=>$('d-back').close();
 const keep=()=>{store('readwrite',s=>s.put({turn:back.turn,high:back.high,name:back.name},'look')).catch(()=>{})};
 $('i-turn').oninput=()=>{back.turn=+$('i-turn').value;light();keep()};$('i-high').oninput=()=>{back.high=+$('i-high').value;dirty=true;keep()};
@@ -391,11 +398,11 @@ for(const b of $('f-bg').querySelectorAll('button'))b.onclick=async()=>{back.nam
 
 // ---- start
 $('flies').innerHTML=Array.from({length:14},(_,i)=>`<i style="left:${(i*37)%100}vw;top:${12+(i*53)%70}vh;animation-delay:-${i*2.3}s;animation-duration:${11+i%5*3}s"></i>`).join('');
-const url=URL.createObjectURL(new Blob([work],{type:'text/javascript'})),brain=new Worker(url);brain.postMessage({wasm:bytes});
+const url=URL.createObjectURL(new Blob([work],{type:'text/javascript'}));hire();
 async function start(saved){
   new ResizeObserver(fit).observe(cv);fit();blank();
   const e=(await WebAssembly.instantiate(bytes,{})).instance.exports;e.__wasm_call_ctors?.();const al=n=>e.blood_alloc(n,16)>>>0;pos=al(96);out=al(1024);hist=al(8*6000);R=e;
-  try{const s=saved?.moves?saved:JSON.parse(localStorage.getItem('mushroom-chess'));if(s?.moves&&s.set){set=s.set;moves=s.moves;quit=!!s.quit;side=cy=set.me?Math.PI:0}}catch{}
+  try{const s=saved?.moves?saved:JSON.parse(localStorage.getItem('mushroom-chess'));if(s?.moves&&s.set){set=s.set;if(s.v!==2&&set.level===2)set.level=4;moves=s.moves;quit=!!s.quit;side=cy=set.me?Math.PI:0}}catch{}
   try{rebuild()}catch{moves=[];quit=false;rebuild()}ui();requestAnimationFrame(frame);
   (async()=>{try{const l=await store('readonly',s=>s.get('look'));if(l)Object.assign(back,l);if(back.name==='own'){const b=await store('readonly',s=>s.get('picture'));if(b)return void await picture(b)}}catch{}
     if(back.name==='own')back.name='day';try{await wood(back.name)}catch(x){console.error(x)}window.__pic=true})();

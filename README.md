@@ -17,13 +17,13 @@ This is an independent project. It is not made or endorsed by the makers of Bloo
 Get it from the [Releases](https://github.com/kappa-yashi/mycomachia/releases) page. It is free and works without internet.
 
 - **`Mycomachia.exe`** for Windows 10 and 11. The file is not signed, so Windows may warn the first time: **More info**, then **Run anyway**. It uses the WebView2 runtime, which Windows 11 and up to date Windows 10 already have.
-- **`mycomachia_0.1.0_all.deb`** for Linux Mint 22, Ubuntu 24.04, Debian 12 and later. Open it with a double click, or `sudo apt install ./mycomachia_0.1.0_all.deb`.
-- **`mycomachia-0.1.0-linux.tar.gz`** for Arch, Omarchy, Fedora and the rest. Unpack it and run `./install.sh`, which adds the game to your menu without root. It needs Python with GTK 3, WebKitGTK 4.1 and the GStreamer "good" plugins; if something is missing, `./mycomachia` prints the install command.
+- **`mycomachia_0.2.0_all.deb`** for Linux Mint 22, Ubuntu 24.04, Debian 12 and later. Open it with a double click, or `sudo apt install ./mycomachia_0.2.0_all.deb`.
+- **`mycomachia-0.2.0-linux.tar.gz`** for Arch, Omarchy, Fedora and the rest. Unpack it and run `./install.sh`, which adds the game to your menu without root. It needs Python with GTK 3, WebKitGTK 4.1 and the GStreamer "good" plugins; if something is missing, `./mycomachia` prints the install command.
 - **`Mycomachia.html`** for macOS and everything else. Open it with a double click in a browser with WebGL2.
 
 What is in it:
 
-- Play the computer at three levels, or a friend on the same screen
+- Play a friend on the same screen, or the computer. You choose how many moves it looks ahead: 2, 4, 6, 8 or 12
 - The full rules: castling, en passant, promotion, stalemate, the fifty move rule, threefold repetition and too little material
 - Undo, a move list, board turning, day and night
 - Mouse, touch or keyboard: arrow keys choose a square, Enter moves. `F11` is full screen in the Windows and Linux versions
@@ -33,7 +33,7 @@ What is in it:
 
 **No model files.** Every piece is a formula. A cap, a stem, a gill or a crown is a signed distance field: a function that tells how far any point in space is from the surface. Blood code joins them, and a surface nets mesher, also in Blood, turns each one into a closed mesh while the game loads.
 
-**Rules and opponent in Blood.** The move generator is checked against published position counts for five test positions, up to 674,624 positions each. The opponent is an alpha-beta search.
+**Rules and opponent in Blood.** The move generator is checked against published position counts for five test positions, up to 674,624 positions each. The opponent is an alpha-beta search. A move counts for one side, so 2 is its move and your answer. In test games each step from 2 to 8 beat the one below it without a loss. At 12 it usually thinks for a few seconds, and it stops at 40 million positions, so on a crowded board it may not reach all 12.
 
 **Blood runs in the browser.** All of it compiles to one WebAssembly file of 76 KB. Web workers grow the pieces and think about the next move, so the picture never waits.
 
