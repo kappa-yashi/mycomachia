@@ -112,7 +112,7 @@ input[type=file]{width:100%;min-height:44px;font-size:16px}
 <section id="splash" aria-label="Main menu"><h1 style="margin:0;line-height:0"><img src="img/logo.webp" width="1500" height="781" alt="Mycomachia, chess of the fungal realms"></h1>
 <div id="load"><div role="progressbar" aria-label="Loading"><i id="s-bar"></i></div><p id="s-text" role="status">Growing the pieces</p></div>
 <button class="go" id="gate" hidden>Start</button>
-<div id="menu" hidden><button class="go" id="m-go">New game</button><div><button id="m-new">New game</button><button id="m-back">Forest</button><button id="m-snd">Sound</button><button id="m-full" hidden>Full screen</button></div></div><button type="button" class="x" id="m-x" aria-label="Close the menu" hidden>×</button></section>
+<div id="menu" hidden><button class="go" id="m-go">New game</button><div><button id="m-new">New game</button><button id="m-back">Forest</button><button id="m-snd">Sound</button><button id="m-full" hidden>Full screen</button><button id="m-quit" hidden>Quit</button></div></div><button type="button" class="x" id="m-x" aria-label="Close the menu" hidden>×</button></section>
 <script>
 const WASM='@@WASM@@';
 </script>
@@ -384,7 +384,10 @@ const enter=()=>{const z=$('splash');z.style.opacity=0;been=true;lobby=false;mus
 $('b-menu').onclick=front;$('m-x').onclick=()=>enter();
 // the Windows program brings its own hostFull; a browser uses the page's full screen
 const full=()=>window.hostFull?hostFull():document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});
-$('m-full').hidden=!(window.hostFull||document.fullscreenEnabled&&!phone);$('m-full').onclick=full;if(window.hostFull)addEventListener('keydown',ev=>{if(ev.key==='F11'){ev.preventDefault();full()}});addEventListener('keydown',ev=>{if(ev.key==='Escape'&&lobby&&!$('m-x').hidden&&!document.querySelector('dialog[open]'))enter()});$('m-new').onclick=open;$('e-new').onclick=()=>{$('end').hidden=true;open()};$('e-look').onclick=()=>{$('end').hidden=true;cv.focus({preventScroll:true})};
+$('m-full').hidden=!(window.hostFull||document.fullscreenEnabled&&!phone);$('m-full').onclick=full;
+// a browser tab cannot close itself, so Quit is for the programs. The game is saved after every move.
+$('m-quit').hidden=!window.hostQuit;$('m-quit').onclick=()=>hostQuit();
+if(window.hostFull)addEventListener('keydown',ev=>{if(ev.key==='F11'){ev.preventDefault();full()}});addEventListener('keydown',ev=>{if(ev.key==='Escape'&&lobby&&!$('m-x').hidden&&!document.querySelector('dialog[open]'))enter()});$('m-new').onclick=open;$('e-new').onclick=()=>{$('end').hidden=true;open()};$('e-look').onclick=()=>{$('end').hidden=true;cv.focus({preventScroll:true})};
 $('b-mok').onclick=()=>$('d-moves').close();$('b-moves').onclick=()=>{$('list').replaceChildren(...Array.from({length:Math.ceil(san.length/2)},(_,i)=>{const l=document.createElement('li'),n=document.createElement('b');n.textContent=i+1+'.';l.append(n);for(const k of[0,1]){const c=document.createElement('span');c.textContent=san[i*2+k]||'';l.append(c)}return l}));$('d-moves').showModal();$('list').scrollTop=1e6};$('go').onclick=()=>{set={...pick};if(set.level===3)set.me=0;thinking++;halt();moves=[];quit=false;sel=-1;side=set.me?Math.PI:0;yaw=0;$('d-new').close();rebuild();save();ui();finish();enter();knock('put')};
 $('b-undo').onclick=undo;$('q-no').onclick=()=>$('d-quit').close();
 $('b-quit').onclick=()=>{$('q-text').textContent=`The ${loser()?'light':'dark'} side will win. Undo brings the game back.`;$('d-quit').showModal()};

@@ -25,8 +25,8 @@ func main() {
 	rs := winres.ResourceSet{}
 	check(rs.SetIcon(winres.ID(1), icon))
 	rs.SetManifest(winres.AppManifest{ExecutionLevel: winres.AsInvoker, DPIAwareness: winres.DPIPerMonitorV2, UseCommonControlsV6: true, Compatibility: winres.Win10AndAbove, LongPathAware: true})
-	v := version.Info{FileVersion: [4]uint16{0, 2, 0, 0}, ProductVersion: [4]uint16{0, 2, 0, 0}}
-	for k, s := range map[string]string{version.ProductName: "Mycomachia", version.FileDescription: "Mycomachia: Chess of the Fungal Realms", version.CompanyName: "kappa.yashi", version.LegalCopyright: "kappa.yashi", version.ProductVersion: "0.2.0", version.FileVersion: "0.2.0", version.OriginalFilename: "Mycomachia.exe"} {
+	v := version.Info{FileVersion: [4]uint16{0, 2, 1, 0}, ProductVersion: [4]uint16{0, 2, 1, 0}}
+	for k, s := range map[string]string{version.ProductName: "Mycomachia", version.FileDescription: "Mycomachia: Chess of the Fungal Realms", version.CompanyName: "kappa.yashi", version.LegalCopyright: "kappa.yashi", version.ProductVersion: "0.2.1", version.FileVersion: "0.2.1", version.OriginalFilename: "Mycomachia.exe"} {
 		check(v.Set(version.LangDefault, k, s))
 	}
 	rs.SetVersionInfo(v)

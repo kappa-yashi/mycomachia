@@ -23,6 +23,7 @@ PLACES = (HERE, os.path.join(HERE, "..", "share", "mycomachia"))
 DARK = Gdk.RGBA(0.07, 0.06, 0.11, 1)
 SCRIPT = """
 window.hostFull = () => webkit.messageHandlers.full.postMessage('');
+window.hostQuit = () => webkit.messageHandlers.quit.postMessage('');
 addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault() }, { passive: false, capture: true });
 """
 
@@ -86,6 +87,8 @@ def main():
     window.connect("window-state-event", state)
     content.connect("script-message-received::full", toggle)
     content.register_script_message_handler("full")
+    content.connect("script-message-received::quit", lambda *_: window.close())
+    content.register_script_message_handler("quit")
 
     view.load_uri(GLib.filename_to_uri(page, None))
     window.show_all()
