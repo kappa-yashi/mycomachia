@@ -1,0 +1,10 @@
+/// Mushroom chess set: every piece is a distance field, turned into a mesh here. No imports.
+Package {
+    name: "kinoko"
+    src: "."
+    entry: "kinoko.root"
+    deps: []
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["kn_*"] }
+}

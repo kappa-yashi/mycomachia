@@ -1,0 +1,163 @@
+/// The knight: a unicorn's head whose mane has turned to mushrooms. It looks towards +x, and both
+/// halves of the head are the same, so most of it is built on |z|.
+namespace kinoko;
+
+const MANE: [Bud; 29] = [
+    Bud { b: v3(0.0, 2.75, 0.0), t: v3(0.02, 3.13, 0.03), r: 0.31, kind: 1 },
+    Bud { b: v3(-0.12, 2.6, 0.08), t: v3(-0.32, 2.94, 0.16), r: 0.3, kind: 1 },
+    Bud { b: v3(-0.12, 2.6, -0.08), t: v3(-0.3, 2.9, -0.2), r: 0.28, kind: 1 },
+    Bud { b: v3(-0.2, 2.4, 0.0), t: v3(-0.55, 2.68, 0.02), r: 0.24, kind: 1 },
+    Bud { b: v3(-0.2, 2.15, 0.12), t: v3(-0.62, 2.4, 0.2), r: 0.29, kind: 1 },
+    Bud { b: v3(-0.2, 2.15, -0.12), t: v3(-0.6, 2.36, -0.22), r: 0.27, kind: 1 },
+    Bud { b: v3(-0.15, 2.0, 0.2), t: v3(-0.38, 2.2, 0.36), r: 0.17, kind: 1 },
+    Bud { b: v3(-0.15, 2.0, -0.2), t: v3(-0.4, 2.18, -0.36), r: 0.17, kind: 1 },
+    Bud { b: v3(-0.25, 1.85, 0.0), t: v3(-0.76, 2.06, 0.0), r: 0.19, kind: 1 },
+    Bud { b: v3(-0.2, 1.5, 0.14), t: v3(-0.62, 1.84, 0.24), r: 0.37, kind: 1 },
+    Bud { b: v3(-0.2, 1.5, -0.14), t: v3(-0.6, 1.8, -0.26), r: 0.33, kind: 1 },
+    Bud { b: v3(-0.3, 1.3, 0.0), t: v3(-0.76, 1.5, 0.02), r: 0.21, kind: 1 },
+    Bud { b: v3(-0.1, 1.35, 0.25), t: v3(-0.27, 1.62, 0.42), r: 0.17, kind: 1 },
+    Bud { b: v3(-0.1, 1.3, -0.25), t: v3(-0.24, 1.58, -0.42), r: 0.18, kind: 1 },
+    Bud { b: v3(-0.02, 1.2, 0.3), t: v3(0.02, 1.48, 0.47), r: 0.14, kind: 1 },
+    Bud { b: v3(-0.12, 0.62, 0.38), t: v3(-0.24, 1.38, 0.52), r: 0.31, kind: 1 },
+    Bud { b: v3(-0.12, 0.62, -0.38), t: v3(-0.2, 1.32, -0.52), r: 0.3, kind: 1 },
+    Bud { b: v3(-0.3, 0.55, 0.16), t: v3(-0.52, 1.02, 0.3), r: 0.23, kind: 0 },
+    Bud { b: v3(-0.35, 0.55, -0.1), t: v3(-0.58, 1.05, -0.18), r: 0.24, kind: 0 },
+    Bud { b: v3(0.1, 0.5, 0.42), t: v3(0.17, 1.12, 0.52), r: 0.27, kind: 0 },
+    Bud { b: v3(0.12, 0.5, -0.42), t: v3(0.16, 1.14, -0.52), r: 0.27, kind: 0 },
+    Bud { b: v3(0.4, 0.5, 0.14), t: v3(0.56, 1.17, 0.12), r: 0.17, kind: 0 },
+    Bud { b: v3(0.38, 0.5, -0.16), t: v3(0.52, 0.98, -0.24), r: 0.18, kind: 0 },
+    Bud { b: v3(-0.12, 0.5, 0.56), t: v3(-0.16, 0.84, 0.62), r: 0.155, kind: 0 },
+    Bud { b: v3(0.36, 0.5, 0.36), t: v3(0.43, 0.9, 0.42), r: 0.18, kind: 0 },
+    Bud { b: v3(-0.12, 0.5, -0.56), t: v3(-0.18, 0.86, -0.62), r: 0.15, kind: 0 },
+    Bud { b: v3(0.3, 0.5, -0.45), t: v3(0.38, 0.82, -0.52), r: 0.14, kind: 0 },
+    Bud { b: v3(-0.36, 0.5, 0.36), t: v3(-0.46, 0.72, 0.42), r: 0.1, kind: 0 },
+    Bud { b: v3(0.55, 0.45, 0.02), t: v3(0.6, 0.66, 0.02), r: 0.08, kind: 0 },
+]
+
+/// Locks of hair on one side: root, bend, tip, and how thick they start.
+@derive(Copy)
+struct Lock { a: V, b: V, c: V, r: f32 }
+
+const LOCKS: [Lock; 13] = [
+    Lock { a: v3(0.42, 2.97, 0.03), b: v3(0.62, 2.86, 0.13), c: v3(0.58, 2.62, 0.2), r: 0.05 },
+    Lock { a: v3(0.46, 2.96, 0.02), b: v3(0.74, 2.84, 0.09), c: v3(0.8, 2.63, 0.1), r: 0.045 },
+    Lock { a: v3(0.38, 2.97, 0.06), b: v3(0.47, 2.86, 0.22), c: v3(0.38, 2.68, 0.26), r: 0.05 },
+    Lock { a: v3(0.3, 2.97, 0.05), b: v3(0.24, 2.86, 0.24), c: v3(0.3, 2.68, 0.28), r: 0.05 },
+    Lock { a: v3(0.2, 2.97, 0.04), b: v3(0.06, 2.8, 0.24), c: v3(0.12, 2.52, 0.29), r: 0.06 },
+    Lock { a: v3(0.14, 2.95, 0.04), b: v3(-0.08, 2.72, 0.24), c: v3(0.02, 2.34, 0.3), r: 0.065 },
+    Lock { a: v3(0.08, 2.92, 0.03), b: v3(-0.2, 2.62, 0.2), c: v3(-0.1, 2.2, 0.28), r: 0.07 },
+    Lock { a: v3(-0.02, 2.85, 0.03), b: v3(-0.28, 2.45, 0.17), c: v3(-0.22, 2.02, 0.26), r: 0.07 },
+    Lock { a: v3(-0.12, 2.65, 0.02), b: v3(-0.36, 2.25, 0.14), c: v3(-0.3, 1.82, 0.24), r: 0.075 },
+    Lock { a: v3(-0.2, 2.4, 0.02), b: v3(-0.42, 2.0, 0.12), c: v3(-0.36, 1.6, 0.24), r: 0.075 },
+    Lock { a: v3(-0.22, 2.1, 0.02), b: v3(-0.46, 1.72, 0.12), c: v3(-0.38, 1.35, 0.26), r: 0.08 },
+    Lock { a: v3(-0.24, 1.85, 0.02), b: v3(-0.48, 1.45, 0.14), c: v3(-0.4, 1.05, 0.28), r: 0.08 },
+    Lock { a: v3(0.36, 2.96, 0.0), b: v3(0.55, 2.98, 0.05), c: v3(0.68, 2.76, 0.17), r: 0.04 },
+]
+
+fn hair(p: V, l: Lock) -> f32 {
+    let bound: f32 = ball(p, v3((l.a.x + l.c.x) * 0.5, (l.a.y + l.c.y) * 0.5, (l.a.z + l.c.z) * 0.5), len(sub(l.a, l.c)) * 0.75 + 0.1)
+    if bound > 0.12 { return bound }
+    let d: f32 = 9.0
+    let was: V = l.a
+    for i: u32 in 1..7 {
+        let t: f32 = i.to_f32() / 6.0
+        let (u, w) = (1.0 - t, 0.028 * std.f32.sin(t * 9.0))
+        let at: V = v3(u * u * l.a.x + 2.0 * u * t * l.b.x + t * t * l.c.x + w, u * u * l.a.y + 2.0 * u * t * l.b.y + t * t * l.c.y, u * u * l.a.z + 2.0 * u * t * l.b.z + t * t * l.c.z)
+        d = min(d, rod(p, was, at, l.r * (1.12 - t * 0.85), l.r * (1.0 - t * 0.85)))
+        was = at
+    }
+    d
+}
+
+/// How deep a line cut from (ax, ay) to (bx, by) goes at a point, seen from the side.
+fn cut(p: V, ax: f32, ay: f32, bx: f32, by: f32, wide: f32, deep: f32) -> f32 {
+    deep * (1.0 - ease(0.0, wide, rod(v3(p.x, p.y, 0.0), v3(ax, ay, 0.0), v3(bx, by, 0.0), 0.0, 0.0)))
+}
+
+fn knight(p: V) -> Hit {
+    let q: V = v3(p.x, p.y, p.z.abs())
+    // Neck: an S from the chest up to the poll.
+    let neck: f32 = smin(rod(p, v3(0.03, 0.45, 0.0), v3(0.17, 1.05, 0.0), 0.42, 0.42), rod(p, v3(0.17, 1.05, 0.0), v3(0.05, 1.6, 0.0), 0.42, 0.3), 0.25)
+    neck = smin(neck, rod(p, v3(0.05, 1.6, 0.0), v3(-0.05, 2.05, 0.0), 0.31, 0.25), 0.2)
+    neck = smin(neck, rod(p, v3(-0.05, 2.05, 0.0), v3(0.15, 2.6, 0.0), 0.25, 0.25), 0.2)
+    // A long muscle and the hollow in front of it.
+    neck = smin(neck, rod(q, v3(0.2, 2.3, 0.13), v3(0.2, 1.25, 0.24), 0.1, 0.14), 0.15)
+    // Head, narrower than it is deep.
+    let h: V = v3(p.x, p.y, p.z * 1.22)
+    let g: V = v3(q.x, q.y, q.z)
+    let head: f32 = smin(rod(h, v3(0.34, 2.66, 0.0), v3(0.52, 2.42, 0.0), 0.255, 0.205), rod(h, v3(0.52, 2.42, 0.0), v3(0.72, 2.06, 0.0), 0.2, 0.135), 0.12)
+    head = smin(head, egg3(g, v3(0.31, 2.42, 0.075), v3(0.24, 0.25, 0.15)), 0.09)
+    head = smin(head, egg3(h, v3(0.735, 2.0, 0.0), v3(0.145, 0.155, 0.155)), 0.08)
+    head = smin(head, ball(h, v3(0.65, 1.88, 0.0), 0.085), 0.06)
+    head = smin(head, rod(g, v3(0.48, 2.2, 0.05), v3(0.62, 1.95, 0.03), 0.09, 0.07), 0.07)
+    // Cheekbone, brow and lids.
+    head = smin(head, rod(g, v3(0.4, 2.47, 0.19), v3(0.66, 2.24, 0.115), 0.028, 0.012), 0.07)
+    head = smin(head, rod(g, v3(0.43, 2.615, 0.165), v3(0.58, 2.6, 0.155), 0.035, 0.028), 0.06)
+    let eye: V = v3(0.495, 2.515, 0.183)
+    head = smax(head, -ball(g, add(eye, v3(0.0, 0.0, 1.0), 0.035), 0.06), 0.03)
+    let lid: V = sub(g, eye)
+    let slant: f32 = lid.y + lid.x * 0.18
+    let ring: f32 = hyp(hyp(lid.x * 0.8, slant * 1.35) - 0.06, lid.z - 0.004) - 0.014
+    head = smin(head, ring, 0.018)
+    // Nostril, mouth, and the groove of the jaw.
+    head = smin(head, hyp(hyp((g.x - 0.8) * 1.0 + (g.y - 1.99) * 0.4, (g.y - 1.99) * 0.75) - 0.036, g.z - 0.1) - 0.017, 0.03)
+    head = smax(head, -egg3(g, v3(0.8, 1.985, 0.125), v3(0.026, 0.038, 0.045)), 0.02)
+    if head.abs() < 0.1 {
+        head += max(cut(p, 0.88, 1.905, 0.74, 1.915, 0.024, 0.024), cut(p, 0.74, 1.915, 0.63, 1.965, 0.026, 0.024))
+        let jaw: f32 = (hyp(p.x - 0.3, p.y - 2.43) - 0.255).abs()
+        head += 0.016 * (1.0 - ease(0.0, 0.035, jaw)) * ease(0.3, 0.42, p.x) * ease(2.5, 2.36, p.y)
+        head += cut(p, 0.62, 2.42, 0.74, 2.13, 0.05, 0.014)
+    }
+    if neck.abs() < 0.12 {
+        neck += max(cut(p, 0.24, 2.2, 0.17, 1.75, 0.1, 0.022), cut(p, 0.17, 1.75, 0.36, 1.2, 0.1, 0.022)) + cut(p, 0.02, 2.3, 0.0, 1.5, 0.09, 0.022)
+    }
+    let flesh: f32 = smin(neck, head, 0.1)
+    // Ears: a leaf, hollowed at the front.
+    let ear: f32 = smin(rod(g, v3(0.3, 2.86, 0.12), v3(0.33, 3.02, 0.155), 0.05, 0.068), rod(g, v3(0.33, 3.02, 0.155), v3(0.42, 3.24, 0.165), 0.068, 0.008), 0.05)
+    ear = smax(ear, -rod(g, v3(0.36, 2.94, 0.2), v3(0.43, 3.18, 0.2), 0.04, 0.012), 0.015)
+    flesh = smin(flesh, ear, 0.03)
+    let near: f32 = if flesh < 0.1 { 0.006 * noise(p.x * 9.0, p.y * 9.0, p.z * 9.0) } else { 0.0 }
+    let out = Hit { d: flesh * 0.9 - near, m: HIDE, v: 0.6 }
+    out = join(out, Hit { d: ball(g, add(eye, v3(0.0, 0.0, 1.0), 0.0), 0.046), m: EYE, v: 0.5 })
+    // The horn: three strands wound around each other.
+    let (from, to) = (v3(0.56, 2.79, 0.0), v3(1.23, 3.33, 0.0))
+    let along: V = norm(sub(to, from))
+    let u: V = sub(p, from)
+    let t: f32 = dot(u, along)
+    let far: V = add(u, along, -t)
+    let turn: f32 = std.f32.atan2(far.z, far.y * along.x - far.x * along.y)
+    let size: f32 = mix(0.074, 0.006, clamp(t / 0.86, 0.0, 1.0))
+    let horn: f32 = max((len(far) - size * (0.86 + 0.2 * (std.f32.sin(turn + t * 34.0)).abs())) * 0.7, max(-0.08 - t, t - 0.86))
+    out = weld(out, Hit { d: horn, m: HIDE, v: 0.95 }, 0.015)
+    let locks: f32 = 9.0
+    for l in LOCKS { locks = smin(locks, hair(q, l), 0.012) }
+    out = weld(out, Hit { d: locks, m: HIDE, v: 0.25 }, 0.012)
+    out = grove(p, MANE, out, 0.02)
+    weld(out, foot(p, 0.765, false), 0.05)
+}
+
+/// Pieces: 0 pawn, 1 rook, 2 knight, 3 bishop, 4 queen, 5 king, 6 the dark side's queen.
+pub fn field(which: u32, p: V) -> Hit {
+    match which {
+        0 => pawn(p),
+        1 => rook(p),
+        2 => knight(p),
+        3 => bishop(p),
+        4 => queen(p, false),
+        5 => king(p),
+        _ => queen(p, true),
+    }
+}
+
+/// Half width along x and z, and the height that holds a piece.
+pub fn room(which: u32) -> (f32, f32, f32) {
+    match which {
+        0 => (0.75, 0.75, 2.36),
+        1 => (1.05, 1.05, 3.18),
+        2 => (1.32, 0.95, 3.46),
+        3 => (0.78, 0.78, 3.7),
+        4 => (1.12, 1.12, 4.66),
+        5 => (1.28, 1.28, 4.84),
+        _ => (1.12, 1.12, 4.66),
+    }
+}

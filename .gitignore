@@ -1,0 +1,16 @@
+dist/
+windows/Mycomachia.html
+windows/*.exe
+windows/*.syso
+__pycache__/
+.DS_Store
+Thumbs.db
+
+# local and agent files
+CLAUDE.md
+AGENTS.md
+.claude/
+.env*
+.dev.vars
+node_modules/
+.cursor/

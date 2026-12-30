@@ -1,0 +1,309 @@
+/// The six pieces, measured from the reference sheet (200 px = 1 unit).
+namespace kinoko;
+
+pub const WOOD: f32 = 0.0
+pub const SOIL: f32 = 1.0
+pub const STEM: f32 = 2.0
+pub const CAP: f32 = 3.0
+pub const WART: f32 = 4.0
+pub const GILL: f32 = 5.0
+pub const MOREL: f32 = 6.0
+pub const NET: f32 = 7.0
+pub const METAL: f32 = 8.0
+pub const GEM: f32 = 9.0
+pub const BARK: f32 = 10.0
+pub const HIDE: f32 = 11.0
+pub const FAN: f32 = 12.0
+pub const EYE: f32 = 13.0
+pub const ROYAL: f32 = 14.0
+
+/// Polar view of a point: radius and angle around the axis.
+@inline fn around(p: V) -> (f32, f32) { (hyp(p.x, p.z), std.f32.atan2(p.z, p.x)) }
+
+/// The turned foot, its mound of earth, and roots creeping over it.
+fn foot(p: V, wide: f32, bark: bool) -> Hit {
+    let (r, a) = around(p)
+    if p.y > 0.95 { return Hit { d: p.y - 0.75, m: SOIL, v: 0.0 } }
+    let rough: f32 = if bark && r > wide * 0.7 {
+        0.045 * noise(p.x * 9.0, p.y * 2.2, p.z * 9.0).abs() + 0.02 * noise(p.x * 24.0, p.y * 7.0, p.z * 24.0) - 0.02
+    } else { 0.0 }
+    let (qx, qy) = (r - wide + 0.05 + rough, (p.y - 0.185).abs() - 0.135)
+    let disc: f32 = min(max(qx, qy), 0.0) + hyp(max(qx, 0.0), max(qy, 0.0)) - 0.05
+    let out = Hit { d: if bark { disc * 0.8 } else { disc }, m: if bark { BARK } else { WOOD }, v: 0.0 }
+    let reach: f32 = wide * 0.93
+    let hill: f32 = 0.16 * max(1.0 - r * r / (reach * reach), 0.0).sqrt()
+    let earth: f32 = max(max(p.y - 0.355 - hill, r - reach), 0.25 - p.y) * 0.7
+    if earth > 0.14 { return Hit { d: min(out.d, earth - 0.06), ..out } }
+    out = join(out, Hit { d: earth - 0.012 * noise(p.x * 17.0, p.y * 17.0, p.z * 17.0), m: SOIL, v: 0.25 })
+    for i: i32 in 0..15 {
+        let at: f32 = i.to_f32() * 0.41888 + (rand(i, 3) - 0.5) * 0.25
+        let (s, c) = std.f32.sin_cos(at)
+        let (u, w) = (p.x * c + p.z * s, p.z * c - p.x * s)
+        if u < 0.1 { continue }
+        let bend: f32 = 0.035 * std.f32.sin(u * 13.0 + at * 5.0) + 0.02 * std.f32.sin(u * 29.0 + at * 9.0)
+        let fork: f32 = max(u - wide * (0.42 + 0.2 * rand(i, 5)), 0.0) * (if i % 2 == 0 { 0.55 } else { -0.55 })
+        let thick: f32 = mix(0.05, 0.016, clamp(u / reach, 0.0, 1.0))
+        let lift: f32 = p.y - 0.365 - hill
+        let end: f32 = max(u - reach * 0.98, 0.0)
+        let d: f32 = min(hyp(w - bend, lift), hyp(w - bend - fork, lift + 0.006))
+        out = weld(out, Hit { d: (hyp(d, end) - thick) * 0.75, m: SOIL, v: 1.0 }, 0.02)
+    }
+    out
+}
+
+/// A stalk through a profile, with long fibres.
+fn stalk(p: V, t: [(f32, f32)], fibre: f32) -> Hit {
+    let r: f32 = hyp(p.x, p.z)
+    let (lo, hi) = (t[0].0, t[t.len - 1].0)
+    let d: f32 = max((r - profile(t, p.y)) * 0.88, max(lo - p.y, p.y - hi))
+    if d > 0.1 { return Hit { d: d - 0.03, m: STEM, v: 0.5 } }
+    let f: f32 = noise(p.x * 15.0, p.y * 2.0, p.z * 15.0)
+    Hit { d: d - fibre * f, m: STEM, v: clamp(0.5 + 0.5 * f, 0.0, 1.0) }
+}
+
+/// A pleated skirt hanging from height `top` to `low`.
+fn skirt(p: V, top: f32, low: f32, r0: f32, r1: f32, pleats: f32, wave: f32) -> Hit {
+    let (r, a) = around(p)
+    let t: f32 = clamp((top - p.y) / (top - low), 0.0, 1.0)
+    let w: f32 = std.f32.cos(pleats * a + 0.7 * std.f32.sin(3.0 * a))
+    let at: f32 = mix(r0, r1, t * t * 0.7 + t * 0.3) + wave * t * w
+    let hem: f32 = low + 0.03 * std.f32.cos(pleats * a * 0.5 + 1.0) + 0.02 * w
+    Hit { d: smax((r - at).abs() * 0.72 - 0.016, max(p.y - top, hem - p.y) * 0.9, 0.02), m: STEM, v: 0.35 + 0.4 * w }
+}
+
+/// Gills under a cap: `v` is dark in the grooves.
+@inline fn gills(d: f32, a: f32, r: f32, count: f32) -> Hit {
+    let c: f32 = std.f32.cos(count * a)
+    Hit { d: d * 0.8 - 0.009 * c, m: GILL, v: 0.5 + 0.5 * c }
+}
+
+/// A crown standing on `y0`: a band, eight points with a ball on each, and stones.
+fn crown(p: V, y0: f32, wide: f32, tall: f32) -> Hit {
+    let (r, a) = around(p)
+    if r > wide * 1.7 + 0.2 || p.y < y0 - 0.2 || p.y > y0 + tall + 0.3 {
+        return Hit { d: max(max(r - wide * 1.4, y0 - 0.05 - p.y), p.y - y0 - tall - 0.1), m: METAL, v: 0.5 }
+    }
+    let h: f32 = (p.y - y0) / tall
+    let at: f32 = wide * (1.0 + 0.16 * h * h)
+    let relief: f32 = 0.07 * wide * noise(p.x * 9.0 / wide, p.y * 9.0 / wide, p.z * 9.0 / wide).abs() * ease(0.02, 0.12, h) * ease(0.5, 0.4, h)
+    let band = Hit { d: smax((r - at).abs() - wide * 0.07 - relief, max(y0 - p.y, p.y - y0 - tall * 0.42), 0.02) * 0.85, m: METAL, v: 0.5 }
+    let out: Hit = join(band, Hit { d: hyp(r - wide * 1.02, p.y - y0 - 0.02) - wide * 0.09, m: METAL, v: 0.9 })
+    let step: f32 = PI / 4.0
+    let b: f32 = a - step * (a / step).round()
+    let q: V = v3(r * std.f32.cos(b), p.y, (r * std.f32.sin(b)).abs())
+    let (low, tip) = (v3(wide * 1.03, y0 + tall * 0.36, 0.0), v3(wide * 1.3, y0 + tall, 0.0))
+    // The rim sweeps up into each point.
+    let sweep: f32 = rod(q, v3(wide * 1.0, y0 + tall * 0.4, wide * 0.4), v3(wide * 1.12, y0 + tall * 0.6, wide * 0.06), wide * 0.055, wide * 0.09)
+    out = weld(out, Hit { d: min(rod(q, low, tip, wide * 0.17, wide * 0.055), sweep), m: METAL, v: 0.7 }, wide * 0.12)
+    out = join(out, Hit { d: ball(q, tip, wide * 0.13), m: METAL, v: 1.0 })
+    let c: f32 = a - step * ((a / step).floor() + 0.5)
+    let g: V = v3(r * std.f32.cos(c) - at - wide * 0.07, p.y - y0 - tall * 0.22, r * std.f32.sin(c))
+    out = join(out, Hit { d: hyp(hyp(g.y, g.z) - wide * 0.13, g.x) - wide * 0.03, m: METAL, v: 1.0 })
+    join(out, Hit { d: egg3(g, v3(0.0, 0.0, 0.0), v3(wide * 0.07, wide * 0.12, wide * 0.12)), m: GEM, v: 1.0 })
+}
+
+/// A small mushroom from `b` to its cap at `t`. Kinds: 0 round cap, 1 funnel, 2 shelf.
+@derive(Copy)
+pub struct Bud { b: V, t: V, r: f32, kind: u32 }
+
+fn bud(p: V, s: Bud, seed: f32) -> Hit {
+    let near: f32 = min(ball(p, s.t, s.r * 1.25), rod(p, s.b, s.t, s.r * 0.7, s.r))
+    if near > 0.1 { return Hit { d: near, m: FAN, v: 0.5 } }
+    let w: V = norm(sub(s.t, s.b))
+    let up: V = if s.kind == 2 { norm(v3(w.x * 0.12, 1.0, w.z * 0.12)) } else { norm(v3(w.x * 0.6, 0.35 + max(w.y, 0.0) * 0.7, w.z * 0.6)) }
+    let q: V = sub(p, s.t)
+    let h: f32 = dot(q, up)
+    let flat: V = add(q, up, -h)
+    let r: f32 = len(flat)
+    let side: V = norm(v3(up.y, -up.x, 0.0))
+    let ahead: V = v3(up.y * side.z - up.z * side.y, up.z * side.x - up.x * side.z, up.x * side.y - up.y * side.x)
+    let a: f32 = std.f32.atan2(dot(flat, ahead), dot(flat, side))
+    let k: f32 = r / s.r
+    let c: f32 = std.f32.cos(a * (if s.r > 0.2 { 26.0 } else { 18.0 }))
+    if s.kind == 0 {
+        let knee: V = v3(mix(s.b.x, s.t.x, 0.75), mix(s.b.y, s.t.y, 0.4), mix(s.b.z, s.t.z, 0.75))
+        let foot: f32 = smin(rod(p, s.b, knee, s.r * 0.42, s.r * 0.34), rod(p, knee, s.t, s.r * 0.34, s.r * 0.28), s.r * 0.3)
+        let cap: f32 = dome(r, h, s.r, s.r * 0.72, s.r * 0.2)
+        let skin: Hit = if h < -s.r * 0.05 && k < 0.93 { Hit { d: cap - 0.004 * c, m: GILL, v: 0.5 + 0.5 * c } } else { Hit { d: cap, m: FAN, v: clamp(h / (s.r * 0.72), 0.0, 1.0) } }
+        return weld(Hit { d: foot, m: STEM, v: 0.4 }, skin, s.r * 0.12)
+    }
+    // Funnels and shelves flare out of the stalk; the top dips and its edge waves.
+    let wave: f32 = s.r * 0.09 * std.f32.sin(a * 3.0 + seed) * k * k + s.r * 0.05 * std.f32.sin(a * 5.0 + seed * 2.0) * k * k
+    let y: f32 = h - wave
+    let deep: f32 = s.r * (if s.kind == 1 { 1.35 } else { 0.75 })
+    let g: f32 = clamp(1.0 + y / deep, 0.0, 1.0)
+    let throat: f32 = if s.kind == 1 { 0.26 } else { 0.12 }
+    let wide: f32 = s.r * (throat + (1.0 - throat) * g * g * (if s.kind == 1 { g } else { 0.4 + 0.6 * g }))
+    let lid: f32 = if s.kind == 1 { s.r * (0.1 * k * k - 0.06 - 0.14 * (1.0 - min(k, 1.0))) } else { s.r * 0.2 * (1.0 - min(k * k, 1.0)) }
+    let cone: f32 = (r - wide) * 0.62
+    let body: f32 = smax(max(cone, -deep - y), (y - lid) * 0.85, s.r * 0.16)
+    let under: bool = cone > (y - lid) * 0.85
+    let skin: Hit = if under { Hit { d: body - 0.006 * c * ease(0.1, 0.4, g) * ease(1.0, 0.8, g), m: GILL, v: 0.5 + 0.5 * c } } else { Hit { d: body, m: FAN, v: clamp(1.0 - k, 0.0, 1.0) } }
+    if s.kind == 2 { return skin }
+    let root: V = add(s.t, up, -deep)
+    weld(skin, Hit { d: rod(p, s.b, root, s.r * 0.24, s.r * 0.24), m: GILL, v: 0.8 }, s.r * 0.15)
+}
+
+fn grove(p: V, all: [Bud], start: Hit, k: f32) -> Hit {
+    let out: Hit = start
+    for i: u64 in 0..all.len { out = weld(out, bud(p, all[i], i.to_f32() * 1.7), k) }
+    out
+}
+
+/// Spots standing on a cap. `d` is the distance to the cap and (th, ph) the place on it.
+fn spots(d: f32, th: f32, ph: f32, wide: f32, gap: f32, size: f32, flat: bool) -> Hit {
+    let (at, id) = dots(th, ph, gap, 11)
+    if flat {
+        let edge: f32 = at * wide - size * (0.75 + 0.5 * id) - 0.022 * noise(ph * 14.0 * max(th, 0.3), th * 26.0, id * 40.0)
+        return Hit { d: smax(edge * 0.75, d - 0.03, 0.03), m: WART, v: 0.8 }
+    }
+    let r: f32 = size * (0.6 + 0.7 * id)
+    Hit { d: (hyp(at * wide, d * 1.5) - r) * 0.75, m: WART, v: 0.7 }
+}
+
+fn pawn(p: V) -> Hit {
+    let (r, a) = around(p)
+    let out: Hit = weld(foot(p, 0.69, false), stalk(p, [(0.4, 0.4), (0.62, 0.39), (0.85, 0.36), (1.12, 0.29), (1.5, 0.27)], 0.014), 0.05)
+    out = weld(out, skirt(p, 1.37, 1.17, 0.27, 0.36, 9.0, 0.012), 0.02)
+    let y: f32 = p.y - 1.56
+    let d: f32 = dome(r, y, 0.65, 0.7, 0.18)
+    if d > 0.1 { return join(out, Hit { d: d - 0.03, m: CAP, v: 0.5 }) }
+    if y < -0.07 && r < 0.56 { return join(out, gills(d, a, r, 48.0)) }
+    out = join(out, Hit { d: d - 0.006 * noise(p.x * 7.0, p.y * 7.0, p.z * 7.0), m: CAP, v: clamp(y / 0.7, 0.0, 1.0) })
+    if y < -0.09 { return out }
+    let th: f32 = std.f32.atan2(r / 0.65, y / 0.7)
+    join(out, spots(d, th, a, 0.65, 0.112, 0.021, false))
+}
+
+const LEDGES: [Bud; 17] = [
+    Bud { b: v3(-0.42, 1.95, 0.12), t: v3(-0.5, 2.05, 0.14), r: 0.25, kind: 2 },
+    Bud { b: v3(0.42, 1.9, 0.02), t: v3(0.52, 1.98, -0.02), r: 0.23, kind: 2 },
+    Bud { b: v3(0.17, 1.6, 0.42), t: v3(0.2, 1.7, 0.5), r: 0.43, kind: 2 },
+    Bud { b: v3(-0.4, 1.3, 0.25), t: v3(-0.48, 1.4, 0.28), r: 0.37, kind: 2 },
+    Bud { b: v3(0.5, 1.25, 0.05), t: v3(0.58, 1.33, 0.06), r: 0.25, kind: 2 },
+    Bud { b: v3(-0.1, 1.85, -0.42), t: v3(-0.12, 1.95, -0.5), r: 0.36, kind: 2 },
+    Bud { b: v3(0.3, 1.35, -0.4), t: v3(0.34, 1.45, -0.46), r: 0.34, kind: 2 },
+    Bud { b: v3(-0.4, 1.05, -0.32), t: v3(-0.46, 1.13, -0.36), r: 0.26, kind: 2 },
+    Bud { b: v3(-0.6, 0.45, 0.1), t: v3(-0.7, 0.86, 0.12), r: 0.145, kind: 0 },
+    Bud { b: v3(-0.44, 0.45, 0.42), t: v3(-0.48, 0.74, 0.5), r: 0.13, kind: 0 },
+    Bud { b: v3(-0.24, 0.45, 0.6), t: v3(-0.26, 0.6, 0.64), r: 0.08, kind: 0 },
+    Bud { b: v3(0.16, 0.45, 0.62), t: v3(0.17, 0.53, 0.65), r: 0.052, kind: 0 },
+    Bud { b: v3(0.3, 0.45, 0.56), t: v3(0.31, 0.62, 0.6), r: 0.085, kind: 0 },
+    Bud { b: v3(0.46, 0.45, 0.4), t: v3(0.5, 0.74, 0.45), r: 0.12, kind: 0 },
+    Bud { b: v3(0.6, 0.45, 0.08), t: v3(0.71, 0.87, 0.06), r: 0.13, kind: 0 },
+    Bud { b: v3(0.3, 0.45, -0.58), t: v3(0.34, 0.76, -0.64), r: 0.13, kind: 0 },
+    Bud { b: v3(-0.3, 0.45, -0.58), t: v3(-0.36, 0.68, -0.64), r: 0.11, kind: 0 },
+]
+
+fn rook(p: V) -> Hit {
+    let (r, a) = around(p)
+    let out: Hit = weld(foot(p, 0.82, false), stalk(p, [(0.4, 0.5), (0.6, 0.57), (0.85, 0.575), (1.25, 0.52), (1.75, 0.47), (2.1, 0.43), (2.45, 0.44)], 0.02), 0.06)
+    out = grove(p, LEDGES, out, 0.025)
+    if p.y < 2.0 { return out }
+    let y: f32 = p.y - 2.52
+    // Splits in the rim.
+    let split: f32 = 0.0
+    for i: i32 in 0..6 {
+        let at: f32 = i.to_f32() * 1.047 + rand(i, 21) * 0.6
+        let w: f32 = r * std.f32.sin(a - at).abs() + (if std.f32.cos(a - at) < 0.0 { 1.0f32 } else { 0.0f32 })
+        split = max(split, (1.0 - ease(0.0, 0.05, w)) * ease(0.6, 0.9, r) * 0.07)
+    }
+    let cap: f32 = smin(dome(r, y, 0.9, 0.42, 0.27), max(r - 0.66, (p.y - 2.7).abs() - 0.18), 0.22)
+    cap = smax(cap, p.y - 2.87, 0.05) + split
+    cap = smax(cap, -max(r - 0.44, 2.8 - p.y), 0.03)
+    if y < -0.06 && r < 0.84 { out = weld(out, gills(cap, a, r, 60.0), 0.03) } else {
+        out = join(out, Hit { d: cap * 0.85 - 0.008 * noise(p.x * 5.0, p.y * 8.0, p.z * 5.0), m: CAP, v: clamp((y + 0.05) * 2.2, 0.0, 1.0) })
+    }
+    let step: f32 = PI / 4.0
+    let b: f32 = a - step * (a / step).round()
+    let wall: f32 = smax(max((r - 0.555).abs() - 0.105, (r * std.f32.sin(b)).abs() - 0.135), (p.y - 2.93).abs() - 0.165, 0.04)
+    weld(out, Hit { d: wall - 0.005 * noise(p.x * 9.0, p.y * 9.0, p.z * 9.0), m: CAP, v: 0.9 }, 0.03)
+}
+
+fn bishop(p: V) -> Hit {
+    let (r, a) = around(p)
+    let lumps: f32 = 0.035 * std.f32.cos(a * 9.0 + std.f32.sin(a * 2.0)) * ease(1.15, 0.6, p.y)
+    let leg: Hit = stalk(p, [(0.4, 0.42), (0.6, 0.43), (0.85, 0.4), (1.1, 0.31), (1.45, 0.275), (1.95, 0.3)], 0.012)
+    leg.d = leg.d - lumps - 0.02 * noise(p.x * 5.0, p.y * 3.0, p.z * 5.0)
+    let out: Hit = weld(foot(p, 0.715, false), Hit { d: leg.d * 0.9, ..leg }, 0.05)
+    let egg: [(f32, f32); 9] = [(1.78, 0.2), (1.84, 0.4), (2.0, 0.51), (2.25, 0.545), (2.6, 0.485), (3.0, 0.36), (3.35, 0.215), (3.56, 0.1), (3.63, 0.0)]
+    let hull: f32 = max((r - profile(egg, p.y)) * 0.8, max(1.77 - p.y, p.y - 3.63))
+    if hull > 0.12 { return join(out, Hit { d: hull - 0.03, m: MOREL, v: 1.0 }) }
+    let warp: f32 = 0.05 * noise(p.x * 4.0, p.y * 4.0, p.z * 4.0)
+    let wall: f32 = comb(a + warp, p.y + warp, 13, 0.235, max(r, 0.12), 41)
+    let pit: f32 = ease(0.012, 0.052, wall) * ease(0.02, 0.2, r)
+    let soft: f32 = 0.006 * noise(p.x * 20.0, p.y * 20.0, p.z * 20.0)
+    join(out, Hit { d: hull * 0.8 - 0.02 + pit * 0.12 - soft, m: MOREL, v: 1.0 - pit })
+}
+
+/// Both queens wear a crown; the dark one also has a ruffled collar.
+fn queen(p: V, dark: bool) -> Hit {
+    let (r, a) = around(p)
+    let out: Hit = weld(foot(p, 0.75, false), stalk(p, [(0.4, 0.34), (0.7, 0.33), (1.1, 0.3), (1.7, 0.27), (2.9, 0.22), (3.5, 0.21)], 0.01), 0.04)
+    // The torn cup around the foot of the stem.
+    if p.y < 1.4 {
+        let leaf: f32 = 0.5 + 0.5 * std.f32.cos(a * 4.0 + 0.6)
+        let lip: f32 = 0.84 + 0.3 * leaf * leaf.sqrt()
+        let cup: f32 = profile([(0.42, 0.36), (0.55, 0.43), (0.75, 0.46), (0.95, 0.43), (1.2, 0.47)], p.y) + 0.03 * leaf * ease(0.8, 1.1, p.y)
+        out = weld(out, Hit { d: max(smax((r - cup).abs() * 0.8 - 0.024, (p.y - lip) * 0.7, 0.03), 0.4 - p.y) - 0.006 * noise(p.x * 8.0, p.y * 8.0, p.z * 8.0), m: STEM, v: 0.75 }, 0.03)
+    }
+    // The veil: a bell of fine net, open between its strands.
+    let bell: [(f32, f32); 8] = [(1.68, 1.03), (1.76, 0.985), (1.95, 0.9), (2.25, 0.77), (2.6, 0.6), (2.9, 0.42), (3.1, 0.28), (3.3, 0.21)]
+    let hem: f32 = 1.7 + 0.035 * std.f32.sin(a * 5.0) + 0.02 * std.f32.sin(a * 11.0)
+    let veil: f32 = max((r - profile(bell, p.y) - 0.02 * std.f32.sin(a * 5.0 + 1.0) * ease(2.2, 1.7, p.y)).abs() * 0.8 - 0.02, max(hem - p.y, p.y - 3.3))
+    if veil < 0.1 {
+        // Fine meshes at the hem, long ones above.
+        let bend: f32 = 0.03 * noise(p.x * 3.0, p.y * 3.0, p.z * 3.0)
+        let low: f32 = if p.y < 2.12 { comb(a + bend, p.y, 52, 0.098, r, 51) - 0.013 } else { 1.0 }
+        let high: f32 = if p.y > 1.94 { comb(a + bend, p.y, 21, 0.225, r, 61) - 0.021 } else { 1.0 }
+        let hole: f32 = if p.y > 2.12 { high } else if p.y < 1.94 { low } else { mix(low, high, ease(1.94, 2.12, p.y)) }
+        let open: f32 = hole - 0.05 * ease(1.79, 1.72, p.y + 1.7 - hem) - 0.12 * ease(2.72, 3.0, p.y)
+        out = weld(out, Hit { d: smax(veil, open * 0.9, 0.035), m: NET, v: 0.8 }, 0.02)
+    } else { out = join(out, Hit { d: veil - 0.03, m: NET, v: 0.8 }) }
+    if p.y < 2.9 { return out }
+    if dark { out = weld(out, skirt(p, 3.44, 3.2, 0.2, 0.54, 11.0, 0.045), 0.02) }
+    let hat: [(f32, f32); 7] = [(3.43, 0.6), (3.5, 0.53), (3.65, 0.44), (3.85, 0.33), (4.05, 0.22), (4.17, 0.17), (4.22, 0.15)]
+    let shell: f32 = smax((r - profile(hat, p.y)) * 0.78, max(3.45 + 0.015 * std.f32.sin(a * 9.0) - p.y, p.y - 4.2), 0.03)
+    shell = smax(shell, -max(r - profile(hat, p.y + 0.1) + 0.08, p.y - 3.75), 0.02)
+    if shell > 0.1 { out = join(out, Hit { d: shell - 0.02, m: MOREL, v: 1.0 }) } else {
+        let wall: f32 = comb(a, p.y, 19, 0.1, max(r, 0.1), 71)
+        let pit: f32 = ease(0.007, 0.026, wall) * ease(3.47, 3.53, p.y) * ease(4.19, 4.15, p.y)
+        out = weld(out, Hit { d: shell * 0.85 - 0.008 + pit * 0.045, m: MOREL, v: 1.0 - pit * 0.75 }, 0.02)
+    }
+    join(out, crown(p, 4.17, 0.235, 0.36))
+}
+
+fn king(p: V) -> Hit {
+    let (r, a) = around(p)
+    let leg: Hit = stalk(p, [(0.4, 0.5), (0.6, 0.585), (0.85, 0.6), (1.15, 0.53), (1.6, 0.42), (2.2, 0.365), (2.8, 0.335), (3.6, 0.32)], 0.02)
+    let out: Hit = weld(foot(p, 0.84, true), leg, 0.05)
+    // Rows of beads around the bulb.
+    if p.y > 0.55 && p.y < 1.25 && leg.d < 0.1 {
+        for i: i32 in 0..3 {
+            let n: f32 = 30.0 - i.to_f32() * 3.0
+            let c: f32 = (a / (2.0 * PI) * n).floor()
+            let key: i32 = (c.to_i32() + 90) % n.to_i32() + i * 50
+            if rand(key, 31) > 0.72 { continue }
+            let b: f32 = (a - (c + 0.5) / n * 2.0 * PI) * r
+            let y: f32 = 0.72 + i.to_f32() * 0.15 + (rand(key, 32) - 0.5) * 0.09
+            out = weld(out, Hit { d: hyp(hyp(b, p.y - y), leg.d) - 0.018 - 0.014 * rand(key, 33), m: WART, v: 0.15 }, 0.012)
+        }
+    }
+    out = weld(out, skirt(p, 2.9, 2.46, 0.335, 0.54, 13.0, 0.035), 0.03)
+    if p.y < 3.0 { return out }
+    let y: f32 = p.y - 3.56
+    let d: f32 = dome(r, y, 1.19, 0.68, 0.2)
+    let slit: f32 = (1.0 - ease(0.0, 0.03, (r * std.f32.sin(a - 1.35)).abs())) * (if std.f32.cos(a - 1.35) > 0.0 { 1.0f32 } else { 0.0f32 })
+    if d > 0.12 { out = join(out, Hit { d: d - 0.04, m: ROYAL, v: 0.5 }) } else if y < -0.08 && r < 1.08 {
+        out = weld(out, gills(d, a, r, 84.0), 0.04)
+    } else {
+        let v: f32 = clamp((y + 0.06) / 0.74, 0.0, 1.0)
+        let ribs: f32 = 0.007 * std.f32.cos(a * 70.0 + 2.0 * noise(a * 5.0, 1.0, 1.0)) * ease(0.3, 0.0, v)
+        out = join(out, Hit { d: d * 0.92 - ribs + slit * 0.05 * ease(0.5, 0.95, r), m: ROYAL, v })
+        if y > 0.02 {
+            let th: f32 = std.f32.atan2(r / 1.19, y / 0.68)
+            if th > 0.38 { out = join(out, spots(d, th, a, 1.05, 0.2, 0.052, true)) }
+        }
+    }
+    join(out, crown(p, 4.17, 0.45, 0.52))
+}

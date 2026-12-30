@@ -1,0 +1,26 @@
+namespace kinoko;
+
+/// A mesh without holes uses every directed edge once in each direction.
+test "every piece comes out as a closed mesh" {
+    for which: u32 in 0..7 {
+        let cell: f32 = 0.045
+        let n: u64 = samples(which, cell)
+        let (grid, ids) = (Vec.filled<f32>(n, 0.0), Vec.filled<u32>(n, 0))
+        let (points, corners) = (Vec.filled<f32>(60000 * 8, 0.0), Vec.filled<u32>(400000, 0))
+        let (np, nc) = build(which, cell, mut grid, mut ids, mut points, mut corners)
+        assert np > 1000
+        let edges: Map<u64, i64> = Map.new<u64, i64>()
+        for t: u64 in 0..nc / 3 {
+            for q: u64 in 0..3 {
+                let (a, b) = (corners[t * 3 + q].to_u64(), corners[t * 3 + (q + 1) % 3].to_u64())
+                let key: u64 = if a < b { a << 32 | b } else { b << 32 | a }
+                let was: i64 = edges.lookup(key) ?? 0
+                edges.insert(key, was + (if a < b { 1i64 } else { -1i64 }))
+            }
+        }
+        let open: u64 = 0
+        for v in edges.values_view() { if v != 0 { open += 1 } }
+        dbg((which, np, nc / 3, open))
+        assert open == 0
+    }
+}

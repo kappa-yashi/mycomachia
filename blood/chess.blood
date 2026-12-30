@@ -1,0 +1,504 @@
+/// Chess: the full rules and an opponent. Square 0 is a1, 63 is h8; the light side moves up.
+namespace kinoko;
+
+pub const PAWN: u8 = 1
+pub const KNIGHT: u8 = 2
+pub const BISHOP: u8 = 3
+pub const ROOK: u8 = 4
+pub const QUEEN: u8 = 5
+pub const KING: u8 = 6
+/// Added to a piece of the dark side.
+pub const DARK: u8 = 8
+const NOWHERE: u32 = 64
+const TWICE: u32 = 1
+const PASSING: u32 = 2
+const CASTLE: u32 = 3
+const MATE: i32 = 30000
+
+/// The page reads the 64 squares and `side` straight from memory.
+@repr(C)
+@derive(Copy)
+pub struct Pos { b: [u8; 64], side: u32, castle: u32, ep: u32, half: u32, key: u64, light: u32, dark: u32 }
+
+/// A move: from, to << 6, promotion << 12, kind << 16.
+@inline fn from(m: u32) -> u32 { m & 63 }
+@inline fn to(m: u32) -> u32 { (m >> 6) & 63 }
+@inline fn promo(m: u32) -> u8 { ((m >> 12) & 7).to_u8() }
+
+@overflow(wrap)
+fn zob(n: u32) -> u64 {
+    let z: u64 = (n.to_u64() + 1) * 0x9e37_79b9_7f4a_7c15
+    z = (z ^ (z >> 30)) * 0xbf58_476d_1ce4_e5b9
+    z = (z ^ (z >> 27)) * 0x94d0_49bb_1331_11eb
+    z ^ (z >> 31)
+}
+@inline fn keyed(p: u8, sq: u32) -> u64 { zob(p.to_u32() * 64 + sq) }
+fn extras(p: Pos) -> u64 { zob(2000 + p.castle) ^ zob(2100 + p.ep) ^ (if p.side == 1 { zob(2200) } else { 0 }) }
+
+fn sealed(p0: Pos) -> Pos {
+    let p: Pos = p0
+    p.key = extras(p)
+    for i: u32 in 0..64 { if p.b[i.to_u64()] != 0 { p.key = p.key ^ keyed(p.b[i.to_u64()], i) } }
+    p
+}
+
+/// Reads the first four fields of a FEN.
+pub fn read(fen: str) -> Pos {
+    let p = Pos { b: [0u8; 64], side: 0, castle: 0, ep: NOWHERE, half: 0, key: 0, light: 4, dark: 60 }
+    let (file, rank, part): (u32, u32, u32) = (0, 7, 0)
+    let epf: u32 = 9
+    for i: u64 in 0..fen.len() {
+        let c: u8 = fen.byte(i)
+        if c == ' ' {
+            part += 1
+            continue
+        }
+        if part == 0 {
+            if c == '/' {
+                rank = rank - 1
+                file = 0
+            } else if c >= '1' && c <= '8' { file += (c - '0').to_u32() } else {
+                let low: u8 = c | 32
+                let k: u8 = if low == 'p' { PAWN } else if low == 'n' { KNIGHT } else if low == 'b' { BISHOP } else if low == 'r' { ROOK } else if low == 'q' { QUEEN } else { KING }
+                let sq: u32 = rank * 8 + file
+                p.b[sq.to_u64()] = if low == c { k + DARK } else { k }
+                if k == KING { if low == c { p.dark = sq } else { p.light = sq } }
+                file += 1
+            }
+        } else if part == 1 { p.side = if c == 'b' { 1 } else { 0 } } else if part == 2 {
+            p.castle = p.castle | (if c == 'K' { 1u32 } else if c == 'Q' { 2 } else if c == 'k' { 4 } else if c == 'q' { 8 } else { 0 })
+        } else if part == 3 {
+            if c >= 'a' && c <= 'h' { epf = (c - 'a').to_u32() } else if c >= '1' && c <= '8' { p.ep = (c - '1').to_u32() * 8 + epf }
+        }
+    }
+    sealed(p)
+}
+
+const HOPS: [(i32, i32); 8] = [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)]
+/// The first four are a rook's ways, the rest a bishop's.
+const WAYS: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
+
+@inline fn on(x: i32, y: i32) -> bool { x >= 0 && x < 8 && y >= 0 && y < 8 }
+@inline fn at(p: Pos, x: i32, y: i32) -> u8 { p.b[(y * 8 + x).to_u64()] }
+
+/// Does side `by` (0 light, 1 dark) attack this square?
+pub fn attacked(p: Pos, sq: u32, by: u32) -> bool {
+    let (x, y) = ((sq & 7).to_i32(), (sq >> 3).to_i32())
+    let tint: u8 = if by == 1 { DARK } else { 0 }
+    let back: i32 = if by == 1 { y + 1 } else { y - 1 }
+    if on(x - 1, back) && at(p, x - 1, back) == PAWN + tint { return true }
+    if on(x + 1, back) && at(p, x + 1, back) == PAWN + tint { return true }
+    for i: u64 in 0..8 {
+        let (hx, hy) = HOPS[i]
+        if on(x + hx, y + hy) && at(p, x + hx, y + hy) == KNIGHT + tint { return true }
+        let (dx, dy) = WAYS[i]
+        let (cx, cy, first) = (x + dx, y + dy, true)
+        while on(cx, cy) {
+            let c: u8 = at(p, cx, cy)
+            if c != 0 {
+                if c == QUEEN + tint || c == (if i < 4 { ROOK } else { BISHOP }) + tint || (first && c == KING + tint) { return true }
+                break
+            }
+            first = false
+            cx += dx
+            cy += dy
+        }
+    }
+    false
+}
+
+@inline fn king_of(p: Pos, side: u32) -> u32 { if side == 1 { p.dark } else { p.light } }
+pub fn checked(p: Pos) -> bool { attacked(p, king_of(p, p.side), 1 - p.side) }
+
+fn note(mut out: [u32], mut n: u64, m: u32) {
+    if n < out.len {
+        out[n] = m
+        n += 1
+    }
+}
+
+/// Moves by the way pieces go, before asking whether the king is left in check. `loud` keeps only
+/// captures and queenings.
+fn ways(p: Pos, loud: bool, mut out: [u32]) -> u64 {
+    let n: u64 = 0
+    let tint: u8 = if p.side == 1 { DARK } else { 0 }
+    for s: u32 in 0..64 {
+        let c: u8 = p.b[s.to_u64()]
+        if c == 0 || (c & DARK) != tint { continue }
+        let k: u8 = c & 7
+        let (x, y) = ((s & 7).to_i32(), (s >> 3).to_i32())
+        if k == PAWN {
+            let up: i32 = if p.side == 1 { -1 } else { 1 }
+            let last: bool = y + up == 0 || y + up == 7
+            let ahead: u32 = ((y + up) * 8 + x).to_u32()
+            if p.b[ahead.to_u64()] == 0 {
+                if last {
+                    note(mut out, mut n, s | ahead << 6 | 5 << 12)
+                    if !loud { for q: u32 in 2..5 { note(mut out, mut n, s | ahead << 6 | q << 12) } }
+                } else if !loud {
+                    note(mut out, mut n, s | ahead << 6)
+                    if y == (if p.side == 1 { 6 } else { 1 }) && at(p, x, y + up * 2) == 0 { note(mut out, mut n, s | ((y + up * 2) * 8 + x).to_u32() << 6 | TWICE << 16) }
+                }
+            }
+            for side: i32 in 0..2 {
+                let cx: i32 = x + side * 2 - 1
+                if !on(cx, y + up) { continue }
+                let t: u32 = ((y + up) * 8 + cx).to_u32()
+                let v: u8 = p.b[t.to_u64()]
+                if v != 0 && (v & DARK) != tint {
+                    if last { for q: u32 in 2..6 { note(mut out, mut n, s | t << 6 | q << 12) } } else { note(mut out, mut n, s | t << 6) }
+                } else if t == p.ep && v == 0 { note(mut out, mut n, s | t << 6 | PASSING << 16) }
+            }
+        } else if k == KNIGHT {
+            for i: u64 in 0..8 {
+                let (cx, cy) = (x + HOPS[i].0, y + HOPS[i].1)
+                if !on(cx, cy) { continue }
+                let v: u8 = at(p, cx, cy)
+                if (v == 0 && !loud) || (v != 0 && (v & DARK) != tint) { note(mut out, mut n, s | (cy * 8 + cx).to_u32() << 6) }
+            }
+        } else {
+            let lo: u64 = if k == BISHOP { 4 } else { 0 }
+            let hi: u64 = if k == ROOK { 4 } else { 8 }
+            for i: u64 in lo..hi {
+                let (cx, cy) = (x + WAYS[i].0, y + WAYS[i].1)
+                while on(cx, cy) {
+                    let v: u8 = at(p, cx, cy)
+                    if (v == 0 && !loud) || (v != 0 && (v & DARK) != tint) { note(mut out, mut n, s | (cy * 8 + cx).to_u32() << 6) }
+                    if v != 0 || k == KING { break }
+                    cx += WAYS[i].0
+                    cy += WAYS[i].1
+                }
+            }
+            if k == KING && !loud {
+                let mine: u32 = if p.side == 1 { p.castle >> 2 } else { p.castle }
+                if mine & 3 != 0 && !attacked(p, s, 1 - p.side) {
+                    let z: u64 = s.to_u64()
+                    if mine & 1 != 0 && p.b[z + 1] == 0 && p.b[z + 2] == 0 && !attacked(p, s + 1, 1 - p.side) { note(mut out, mut n, s | (s + 2) << 6 | CASTLE << 16) }
+                    if mine & 2 != 0 && p.b[z - 1] == 0 && p.b[z - 2] == 0 && p.b[z - 3] == 0 && !attacked(p, s - 1, 1 - p.side) { note(mut out, mut n, s | (s - 2) << 6 | CASTLE << 16) }
+                }
+            }
+        }
+    }
+    n
+}
+
+fn keeps(sq: u32) -> u32 {
+    if sq == 0 { 13 } else if sq == 7 { 14 } else if sq == 4 { 12 } else if sq == 56 { 7 } else if sq == 63 { 11 } else if sq == 60 { 3 } else { 15 }
+}
+
+fn swap(mut p: Pos, sq: u32, c: u8) {
+    let i: u64 = sq.to_u64()
+    if p.b[i] != 0 { p.key = p.key ^ keyed(p.b[i], sq) }
+    p.b[i] = c
+    if c != 0 { p.key = p.key ^ keyed(c, sq) }
+}
+
+pub fn after(p0: Pos, m: u32) -> Pos {
+    let p: Pos = p0
+    let (f, t, kind) = (from(m), to(m), m >> 16)
+    let c: u8 = p.b[f.to_u64()]
+    p.key = p.key ^ extras(p)
+    p.half = if p.b[t.to_u64()] != 0 || c & 7 == PAWN { 0 } else { p.half + 1 }
+    swap(mut p, f, 0)
+    swap(mut p, t, if promo(m) != 0 { promo(m) + (c & DARK) } else { c })
+    if kind == PASSING { swap(mut p, if p.side == 1 { t + 8 } else { t - 8 }, 0) }
+    if kind == CASTLE {
+        let (a, b) = if t > f { (f + 3, f + 1) } else { (f - 4, f - 1) }
+        let r: u8 = p.b[a.to_u64()]
+        swap(mut p, a, 0)
+        swap(mut p, b, r)
+    }
+    if c & 7 == KING { if p.side == 1 { p.dark = t } else { p.light = t } }
+    p.castle = p.castle & keeps(f) & keeps(t)
+    p.ep = NOWHERE
+    if kind == TWICE {
+        // Only a real chance to capture in passing makes the position a different one.
+        let foe: u8 = PAWN + (if p.side == 1 { 0u8 } else { DARK })
+        let (x, y) = ((t & 7).to_i32(), (t >> 3).to_i32())
+        if (on(x - 1, y) && at(p, x - 1, y) == foe) || (on(x + 1, y) && at(p, x + 1, y) == foe) { p.ep = (f + t) / 2 }
+    }
+    p.side = 1 - p.side
+    p.key = p.key ^ extras(p)
+    p
+}
+
+/// Every legal move.
+pub fn legal(p: Pos, mut out: [u32]) -> u64 {
+    let all: [u32; 256] = [0u32; 256]
+    let (n, kept): (u64, u64) = (ways(p, false, mut all), 0)
+    for i: u64 in 0..n {
+        let q: Pos = after(p, all[i])
+        if !attacked(q, king_of(q, p.side), q.side) {
+            out[kept] = all[i]
+            kept += 1
+        }
+    }
+    kept
+}
+
+/// Neither side has enough left to give mate.
+fn bare(p: Pos) -> bool {
+    let (minor, shade): (u32, u32) = (0, 0)
+    let knights: bool = false
+    for i: u32 in 0..64 {
+        let k: u8 = p.b[i.to_u64()] & 7
+        if k == PAWN || k == ROOK || k == QUEEN { return false }
+        if k == KNIGHT { knights = true }
+        if k == KNIGHT || k == BISHOP {
+            minor += 1
+            if k == BISHOP { shade = shade | (1u32 << ((i & 7) + (i >> 3)) % 2) }
+        }
+    }
+    minor < 2 || (!knights && shade != 3)
+}
+
+// ── The opponent ───────────────────────────────────────────────────────────────────────────────
+
+const WORTH: [i32; 7] = [0, 100, 320, 335, 500, 960, 0]
+/// Where each piece likes to stand, seen from its own side, a1 first: pawn, knight, bishop, rook,
+/// queen, king with pieces around, king in the endgame.
+const PLACES: [[i8; 64]; 7] = [
+    [0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, -20, -20, 10, 10, 5, 5, -5, -10, 0, 0, -10, -5, 5, 0, 0, 0, 22, 22, 0, 0, 0, 5, 5, 10, 27, 27, 10, 5, 5, 12, 12, 22, 34, 34, 22, 12, 12, 60, 60, 60, 60, 60, 60, 60, 60, 0, 0, 0, 0, 0, 0, 0, 0],
+    [-50, -40, -30, -30, -30, -30, -40, -50, -40, -20, 0, 5, 5, 0, -20, -40, -30, 5, 10, 15, 15, 10, 5, -30, -30, 0, 15, 20, 20, 15, 0, -30, -30, 5, 15, 20, 20, 15, 5, -30, -30, 0, 10, 15, 15, 10, 0, -30, -40, -20, 0, 0, 0, 0, -20, -40, -50, -40, -30, -30, -30, -30, -40, -50],
+    [-20, -10, -10, -10, -10, -10, -10, -20, -10, 8, 0, 0, 0, 0, 8, -10, -10, 10, 10, 10, 10, 10, 10, -10, -10, 0, 10, 12, 12, 10, 0, -10, -10, 5, 5, 10, 10, 5, 5, -10, -10, 0, 5, 10, 10, 5, 0, -10, -10, 0, 0, 0, 0, 0, 0, -10, -20, -10, -10, -10, -10, -10, -10, -20],
+    [0, 0, 3, 7, 7, 3, 0, 0, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, 8, 14, 14, 14, 14, 14, 14, 8, 0, 0, 0, 0, 0, 0, 0, 0],
+    [-20, -10, -10, -5, -5, -10, -10, -20, -10, 0, 5, 0, 0, 0, 0, -10, -10, 5, 5, 5, 5, 5, 0, -10, 0, 0, 5, 5, 5, 5, 0, -5, -5, 0, 5, 5, 5, 5, 0, -5, -10, 0, 5, 5, 5, 5, 0, -10, -10, 0, 0, 0, 0, 0, 0, -10, -20, -10, -10, -5, -5, -10, -10, -20],
+    [20, 34, 12, 0, 0, 10, 36, 20, 18, 18, -5, -8, -8, -5, 18, 18, -10, -20, -20, -24, -24, -20, -20, -10, -20, -30, -30, -40, -40, -30, -30, -20, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30],
+    [-50, -30, -30, -30, -30, -30, -30, -50, -30, -20, 0, 0, 0, 0, -20, -30, -30, -5, 20, 28, 28, 20, -5, -30, -30, -5, 28, 38, 38, 28, -5, -30, -30, -5, 28, 38, 38, 28, -5, -30, -30, -5, 20, 28, 28, 20, -5, -30, -30, -20, -10, 0, 0, -10, -20, -30, -50, -40, -30, -20, -20, -30, -40, -50],
+]
+
+/// How good the position is for the side to move, in hundredths of a pawn.
+fn value(p: Pos) -> i32 {
+    let (sum, force): (i32, i32) = (0, 0)
+    let pawns: [[u32; 8]; 2] = [[0u32; 8]; 2]
+    let bishops: [i32; 2] = [0, 0]
+    for i: u32 in 0..64 {
+        let c: u8 = p.b[i.to_u64()]
+        if c == 0 { continue }
+        let (k, d) = ((c & 7).to_u64(), (c >> 3).to_u64())
+        let here: u64 = (if d == 1 { i ^ 56 } else { i }).to_u64()
+        let v: i32 = WORTH[k]
+        if k == 6 { continue }
+        v += PLACES[k - 1][here].to_i32()
+        if k == 1 { pawns[d][(i & 7).to_u64()] = pawns[d][(i & 7).to_u64()] | 1u32 << (here / 8).to_u32() } else { force += if k == 5 { 4 } else if k == 4 { 2 } else { 1 } }
+        if k == 3 { bishops[d] += 1 }
+        sum += if d == 1 { -v } else { v }
+    }
+    for d: u64 in 0..2 {
+        let v: i32 = if bishops[d] > 1 { 30 } else { 0 }
+        for f: u64 in 0..8 {
+            let own: u32 = pawns[d][f]
+            if own == 0 { continue }
+            if own & (own - 1) != 0 { v = v - 14 }
+            let left: u32 = if f > 0 { pawns[d][f - 1] } else { 0 }
+            let right: u32 = if f < 7 { pawns[d][f + 1] } else { 0 }
+            if left | right == 0 { v = v - 12 }
+            // Passed: nothing of the other side ahead on this file or beside it.
+            let best: u32 = 0
+            for r: u32 in 1..7 { if own & (1u32 << r) != 0 { best = r } }
+            let free: bool = true
+            for g: u64 in std.num.max(f, 1) - 1..std.num.min(f + 2, 8) {
+                for r: u32 in 1..7 { if pawns[1 - d][g] & (1u32 << r) != 0 && 7 - r > best { free = false } }
+            }
+            if free { v += (best * best).to_i32() * 3 }
+        }
+        let king: u32 = if d == 1 { p.dark ^ 56 } else { p.light }
+        let (full, late) = (PLACES[5][king.to_u64()].to_i32(), PLACES[6][king.to_u64()].to_i32())
+        let phase: i32 = std.num.min(force, 24)
+        v += (full * phase + late * (24 - phase)) / 24
+        sum += if d == 1 { -v } else { v }
+    }
+    (if p.side == 1 { -sum } else { sum }) + 10
+}
+
+@derive(Copy)
+struct Known { key: u64, m: u32, score: i32, depth: i32, bound: u32 }
+
+struct Mind { table: Vec<Known>, past: Vec<u64>, quiet: Vec<i32>, killers: [u32; 160], nodes: u32, limit: u32, out: bool }
+
+const TABLE: u64 = 131072
+
+fn rank(m: Mind, p: Pos, hint: u32, ply: u64, mut list: [u32], mut score: [i32], n: u64) {
+    for i: u64 in 0..n {
+        let v: u32 = list[i]
+        let taken: i32 = WORTH[(p.b[to(v).to_u64()] & 7).to_u64()]
+        score[i] = if v == hint { 1000000 }
+            else if taken > 0 || promo(v) == 5 { 100000 + taken * 10 + promo(v).to_i32() * 900 - WORTH[(p.b[from(v).to_u64()] & 7).to_u64()] }
+            else if v == m.killers[ply * 2] || v == m.killers[ply * 2 + 1] { 90000 }
+            else { std.num.min(m.quiet[(v & 4095).to_u64()], 80000) }
+    }
+}
+
+/// Brings the best remaining move to place `i`.
+fn pick(mut list: [u32], mut score: [i32], i: u64, n: u64) -> u32 {
+    let best: u64 = i
+    for j: u64 in i + 1..n { if score[j] > score[best] { best = j } }
+    let (a, b) = (list[i], score[i])
+    list[i] = list[best]
+    score[i] = score[best]
+    list[best] = a
+    score[best] = b
+    list[i]
+}
+
+/// Plays out captures, so that a count is never taken in the middle of an exchange.
+fn settle(mut m: Mind, p: Pos, low0: i32, high: i32, ply: u64) -> i32 {
+    m.nodes += 1
+    let stand: i32 = value(p)
+    if stand >= high || ply > 70 { return stand }
+    let low: i32 = std.num.max(low0, stand)
+    let list: [u32; 128] = [0u32; 128]
+    let score: [i32; 128] = [0i32; 128]
+    let n: u64 = ways(p, true, mut list)
+    rank(m, p, 0, 79, mut list, mut score, n)
+    let best: i32 = stand
+    for i: u64 in 0..n {
+        let v: u32 = pick(mut list, mut score, i, n)
+        if stand + WORTH[(p.b[to(v).to_u64()] & 7).to_u64()] + 200 < low && promo(v) == 0 { continue }
+        let q: Pos = after(p, v)
+        if attacked(q, king_of(q, p.side), q.side) { continue }
+        let s: i32 = -settle(mut m, q, -high, -low, ply + 1)
+        if s > best { best = s }
+        if best > low { low = best }
+        if low >= high { break }
+    }
+    best
+}
+
+fn seek(mut m: Mind, p: Pos, deep0: i32, low0: i32, high: i32, ply: u64, may_pass: bool) -> i32 {
+    if m.nodes > m.limit { m.out = true }
+    if m.out { return 0 }
+    if ply > 0 {
+        if p.half >= 100 || bare(p) { return 0 }
+        let n: u64 = m.past.len()
+        let reach: u64 = std.num.min(n, p.half.to_u64())
+        for i: u64 in 1..reach + 1 { if m.past[n - i] == p.key { return 0 } }
+    }
+    let check: bool = checked(p)
+    let deep: i32 = if check { deep0 + 1 } else { deep0 }
+    if deep <= 0 || ply > 60 { return settle(mut m, p, low0, high, ply) }
+    m.nodes += 1
+    let slot: u64 = p.key & (TABLE - 1)
+    let known: Known = m.table[slot]
+    let hint: u32 = if known.key == p.key { known.m } else { 0 }
+    if ply > 0 && known.key == p.key && known.depth >= deep {
+        let s: i32 = if known.score > MATE - 200 { known.score - ply.to_i32() } else if known.score < 200 - MATE { known.score + ply.to_i32() } else { known.score }
+        if known.bound == 0 || (known.bound == 1 && s >= high) || (known.bound == 2 && s <= low0) { return s }
+    }
+    // If passing already holds, a real move will too. Not in pawn endings, where passing can win.
+    if may_pass && !check && deep >= 3 && high < MATE - 200 && value(p) >= high {
+        let force: bool = false
+        for i: u64 in 0..64 { if p.b[i] >> 3 == p.side.to_u8() && p.b[i] & 7 > 1 && p.b[i] & 7 < 6 { force = true } }
+        if force {
+            let q: Pos = p
+            q.key = q.key ^ extras(q)
+            q.side = 1 - q.side
+            q.ep = NOWHERE
+            q.half = 0
+            q.key = q.key ^ extras(q)
+            let s: i32 = -seek(mut m, q, deep - 3, -high, 1 - high, ply + 1, false)
+            if s >= high && !m.out { return high }
+        }
+    }
+    let list: [u32; 256] = [0u32; 256]
+    let score: [i32; 256] = [0i32; 256]
+    let n: u64 = ways(p, false, mut list)
+    rank(m, p, hint, ply, mut list, mut score, n)
+    let (low, best, chosen, tried): (i32, i32, u32, i32) = (low0, -MATE * 2, 0, 0)
+    m.past.push(p.key)
+    for i: u64 in 0..n {
+        let v: u32 = pick(mut list, mut score, i, n)
+        let q: Pos = after(p, v)
+        if attacked(q, king_of(q, p.side), q.side) { continue }
+        tried += 1
+        let calm: bool = p.b[to(v).to_u64()] == 0 && promo(v) == 0
+        let s: i32 = 0
+        if tried == 1 { s = -seek(mut m, q, deep - 1, -high, -low, ply + 1, true) } else {
+            let less: i32 = if calm && tried > 4 && deep >= 3 && !check { if tried > 12 { 2 } else { 1 } } else { 0 }
+            s = -seek(mut m, q, deep - 1 - less, -low - 1, -low, ply + 1, true)
+            if s > low && (less > 0 || s < high) { s = -seek(mut m, q, deep - 1, -high, -low, ply + 1, true) }
+        }
+        if m.out { break }
+        if s > best {
+            best = s
+            chosen = v
+        }
+        if best > low { low = best }
+        if low >= high {
+            if calm {
+                if m.killers[ply * 2] != v {
+                    m.killers[ply * 2 + 1] = m.killers[ply * 2]
+                    m.killers[ply * 2] = v
+                }
+                let q2: u64 = (v & 4095).to_u64()
+                m.quiet[q2] = m.quiet[q2] + deep * deep
+            }
+            break
+        }
+    }
+    let _ = m.past.pop() ?? 0
+    if m.out { return 0 }
+    if tried == 0 { return if check { ply.to_i32() - MATE } else { 0 } }
+    let kept: i32 = if best > MATE - 200 { best + ply.to_i32() } else if best < 200 - MATE { best - ply.to_i32() } else { best }
+    m.table[slot] = Known { key: p.key, m: chosen, score: kept, depth: deep, bound: if best >= high { 1 } else if best <= low0 { 2 } else { 0 } }
+    best
+}
+
+/// Chooses a move. `past` holds the keys of the positions before this one. It looks up to `depth`
+/// moves ahead or until `limit` positions; `slip` blurs its judgement by that many hundredths.
+pub fn choose(p: Pos, past: [u64], depth: u32, limit: u32, slip: u32, seed: u32) -> u32 {
+    let list: [u32; 256] = [0u32; 256]
+    let n: u64 = legal(p, mut list)
+    if n == 0 { return 0 }
+    if n == 1 { return list[0] }
+    let m = Mind {
+        table: Vec.filled<Known>(TABLE, Known { key: 0, m: 0, score: 0, depth: -1, bound: 0 }), past: past.to_vec(),
+        quiet: Vec.filled<i32>(4096, 0), killers: [0u32; 160], nodes: 0, limit, out: false
+    }
+    if slip > 0 {
+        let (best, top): (u32, i32) = (list[0], -MATE * 3)
+        m.past.push(p.key)
+        for i: u64 in 0..n {
+            let s: i32 = -seek(mut m, after(p, list[i]), depth.to_i32() - 1, -MATE * 2, MATE * 2, 1, true)
+            if s.abs() < MATE - 200 { s += (rand(i.to_i32(), (seed & 0xffff).to_i32()) * slip.to_f32()).to_i32() }
+            if s > top {
+                top = s
+                best = list[i]
+            }
+        }
+        return best
+    }
+    let best: u32 = list[0]
+    for d: u32 in 1..depth + 1 {
+        let s: i32 = seek(mut m, p, d.to_i32(), -MATE * 2, MATE * 2, 0, false)
+        if m.out { break }
+        let k: Known = m.table[p.key & (TABLE - 1)]
+        if k.key == p.key && k.m != 0 { best = k.m }
+        if s.abs() > MATE - 200 { break }
+    }
+    best
+}
+
+/// 0 go on, 1 check, 2 mate, 3 stalemate, 4 fifty quiet moves, 5 too little left, 6 the same
+/// position a third time.
+pub fn verdict(p: Pos, past: [u64]) -> u32 {
+    let list: [u32; 256] = [0u32; 256]
+    let check: bool = checked(p)
+    if legal(p, mut list) == 0 { return if check { 2 } else { 3 } }
+    if p.half >= 100 { return 4 }
+    if bare(p) { return 5 }
+    let same: u32 = 0
+    for k in past { if k == p.key { same += 1 } }
+    if same >= 2 { 6 } else if check { 1 } else { 0 }
+}
+
+@export("kn_start")
+pub fn kn_start(mut p: Pos) { p = read("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1") }
+@export("kn_legal")
+pub fn kn_legal(p: Pos, mut out: [u32]) -> u32 { if out.len < 256 { 0 } else { legal(p, mut out).to_u32() } }
+@export("kn_play")
+pub fn kn_play(mut p: Pos, m: u32) { p = after(p, m) }
+@export("kn_verdict")
+pub fn kn_verdict(p: Pos, past: [u64]) -> u32 { verdict(p, past) }
+@export("kn_choose")
+pub fn kn_choose(p: Pos, past: [u64], depth: u32, limit: u32, slip: u32, seed: u32) -> u32 { choose(p, past, depth, limit, slip, seed) }

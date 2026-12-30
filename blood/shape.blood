@@ -1,0 +1,186 @@
+/// Distance fields and small noise. y is up, the axis of a piece is x = z = 0, one unit is about
+/// the radius of a king's base.
+namespace kinoko;
+
+pub const PI: f32 = 3.14159265
+
+@derive(Copy)
+pub struct V { x: f32, y: f32, z: f32 }
+
+/// Distance, material, and a 0..1 value the material uses (rim to crown, pit to ridge, ...).
+@derive(Copy)
+pub struct Hit { d: f32, m: f32, v: f32 }
+
+@inline(always) pub fn v3(x: f32, y: f32, z: f32) -> V { V { x, y, z } }
+@inline(always) pub fn sub(a: V, b: V) -> V { V { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+@inline(always) pub fn add(a: V, b: V, k: f32) -> V { V { x: a.x + b.x * k, y: a.y + b.y * k, z: a.z + b.z * k } }
+@inline(always) pub fn dot(a: V, b: V) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline(always) pub fn len(a: V) -> f32 { dot(a, a).sqrt() }
+@inline(always) pub fn hyp(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
+@inline(always) pub fn min(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline(always) pub fn max(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline(always) pub fn clamp(x: f32, lo: f32, hi: f32) -> f32 { min(max(x, lo), hi) }
+@inline(always) pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+@inline pub fn ease(a: f32, b: f32, x: f32) -> f32 {
+    let t: f32 = clamp((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+@inline pub fn smin(a: f32, b: f32, k: f32) -> f32 {
+    let h: f32 = max(k - (a - b).abs(), 0.0) / k
+    min(a, b) - h * h * k * 0.25
+}
+@inline pub fn smax(a: f32, b: f32, k: f32) -> f32 { -smin(-a, -b, k) }
+@inline pub fn norm(a: V) -> V {
+    let k: f32 = 1.0 / max(len(a), 0.000001)
+    v3(a.x * k, a.y * k, a.z * k)
+}
+@inline pub fn join(a: Hit, b: Hit) -> Hit { if b.d < a.d { b } else { a } }
+/// Blends the shapes; the nearer one keeps its material.
+@inline pub fn weld(a: Hit, b: Hit, k: f32) -> Hit { Hit { d: smin(a.d, b.d, k), ..join(a, b) } }
+
+@overflow(wrap)
+@inline
+fn mash(x: i32, y: i32, z: i32) -> u32 {
+    let h: u32 = x.to_u32() * 0x8da6_b343 ^ y.to_u32() * 0xd816_3841 ^ z.to_u32() * 0xcb1a_b31f
+    h = (h ^ (h >> 15)) * 0x85eb_ca77
+    h ^ (h >> 13)
+}
+@overflow(wrap)
+@inline
+fn again(h: u32) -> u32 { (h ^ (h >> 16)) * 0x9e37_79b1 }
+@inline fn unit(h: u32) -> f32 { (h >> 8).to_f32() / 16777216.0 }
+pub fn rand(i: i32, seed: i32) -> f32 { unit(mash(i, seed, 7)) }
+
+/// Smooth noise, -1..1.
+pub fn noise(x: f32, y: f32, z: f32) -> f32 {
+    let (fx, fy, fz) = (x.floor(), y.floor(), z.floor())
+    let (i, j, k) = (fx.to_i32(), fy.to_i32(), fz.to_i32())
+    let (a, b, c) = (x - fx, y - fy, z - fz)
+    let (u, v, w) = (a * a * (3.0 - 2.0 * a), b * b * (3.0 - 2.0 * b), c * c * (3.0 - 2.0 * c))
+    let near: f32 = mix(mix(unit(mash(i, j, k)), unit(mash(i + 1, j, k)), u), mix(unit(mash(i, j + 1, k)), unit(mash(i + 1, j + 1, k)), u), v)
+    let far: f32 = mix(mix(unit(mash(i, j, k + 1)), unit(mash(i + 1, j, k + 1)), u), mix(unit(mash(i, j + 1, k + 1)), unit(mash(i + 1, j + 1, k + 1)), u), v)
+    mix(near, far, w) * 2.0 - 1.0
+}
+
+/// How far a point is from the wall between its two nearest cell seeds (0 on the wall).
+pub fn cells(x: f32, y: f32, z: f32) -> f32 {
+    let (fx, fy, fz) = (x.floor(), y.floor(), z.floor())
+    let (i, j, k) = (fx.to_i32(), fy.to_i32(), fz.to_i32())
+    let (one, two): (f32, f32) = (9.0, 9.0)
+    for c: i32 in -1..2 { for b: i32 in -1..2 { for a: i32 in -1..2 {
+        let h: u32 = mash(i + a, j + b, k + c)
+        let h2: u32 = again(h)
+        let dx: f32 = fx + a.to_f32() + 0.12 + 0.76 * unit(h) - x
+        let dy: f32 = fy + b.to_f32() + 0.12 + 0.76 * unit(h2) - y
+        let dz: f32 = fz + c.to_f32() + 0.12 + 0.76 * unit(again(h2)) - z
+        let d: f32 = dx * dx + dy * dy + dz * dz
+        if d < one {
+            two = one
+            one = d
+        } else if d < two { two = d }
+    } } }
+    (two.sqrt() - one.sqrt()) * 0.5
+}
+
+/// Honeycomb wrapped around the axis: `n` cells to a turn, rows `tall` apart, at radius `r`.
+/// Returns the distance to the nearest wall between two cells, in real units.
+pub fn comb(a: f32, y: f32, n: i32, tall: f32, r: f32, seed: i32) -> f32 {
+    let (u, v) = ((a / (2.0 * PI) + 1.0) * n.to_f32(), y / tall)
+    let wide: f32 = 2.0 * PI * r / n.to_f32()
+    let row: i32 = v.floor().to_i32()
+    let (ax, ay, one, two): (f32, f32, f32, f32) = (0.0, 0.0, 9.0, 9.0)
+    for pass: u32 in 0..2 {
+        for dj: i32 in -1..2 {
+            let j: i32 = row + dj
+            let slide: f32 = if j % 2 == 0 { 0.0 } else { 0.5 }
+            let col: i32 = (u - slide).floor().to_i32()
+            for di: i32 in -1..2 {
+                let i: i32 = col + di
+                let key: i32 = (i % n + n) % n
+                let dx: f32 = (i.to_f32() + slide + 0.5 + (rand(key + j * 97, seed) - 0.5) * 0.5 - u) * wide
+                let dy: f32 = (j.to_f32() + 0.5 + (rand(key + j * 97, seed + 1) - 0.5) * 0.5 - v) * tall
+                if pass == 0 {
+                    let d: f32 = hyp(dx, dy)
+                    if d < one {
+                        one = d
+                        ax = dx
+                        ay = dy
+                    }
+                } else {
+                    // Distance to the line halfway between the nearest seed and this one.
+                    let (ex, ey) = (dx - ax, dy - ay)
+                    let l: f32 = hyp(ex, ey)
+                    if l > 0.0001 { two = min(two, ((ax + dx) * ex + (ay + dy) * ey) * 0.5 / l) }
+                }
+            }
+        }
+    }
+    two
+}
+
+pub fn ball(p: V, c: V, r: f32) -> f32 { len(sub(p, c)) - r }
+
+/// Ellipsoid, close to exact near its surface.
+pub fn egg3(p: V, c: V, r: V) -> f32 {
+    let q: V = sub(p, c)
+    let a: f32 = len(v3(q.x / r.x, q.y / r.y, q.z / r.z))
+    let b: f32 = len(v3(q.x / (r.x * r.x), q.y / (r.y * r.y), q.z / (r.z * r.z)))
+    if b < 0.0001 { return -min(r.x, min(r.y, r.z)) }
+    a * (a - 1.0) / b
+}
+
+/// A cap: half an ellipsoid of height `up` over a flatter one of depth `down`.
+@inline
+pub fn dome(r: f32, y: f32, wide: f32, up: f32, down: f32) -> f32 {
+    egg3(v3(r, y, 0.0), v3(0.0, 0.0, 0.0), v3(wide, if y > 0.0 { up } else { down }, wide))
+}
+
+/// A rod from `a` to `b` whose thickness runs from `ra` to `rb`.
+pub fn rod(p: V, a: V, b: V, ra: f32, rb: f32) -> f32 {
+    let (q, w) = (sub(p, a), sub(b, a))
+    let t: f32 = clamp(dot(q, w) / max(dot(w, w), 0.000001), 0.0, 1.0)
+    len(add(q, w, -t)) - mix(ra, rb, t)
+}
+
+/// Radius at height `y` through the points of a profile, eased between them.
+pub fn profile(t: [(f32, f32)], y: f32) -> f32 {
+    if y <= t[0].0 { return t[0].1 }
+    for i: u64 in 1..t.len {
+        if y < t[i].0 {
+            let k: f32 = (y - t[i - 1].0) / (t[i].0 - t[i - 1].0)
+            // Catmull-Rom, so the outline has no corners.
+            let a: f32 = if i > 1 { t[i - 2].1 } else { t[0].1 }
+            let d: f32 = if i + 1 < t.len { t[i + 1].1 } else { t[i].1 }
+            let (b, c) = (t[i - 1].1, t[i].1)
+            return b + 0.5 * k * (c - a + k * (2.0 * a - 5.0 * b + 4.0 * c - d + k * (3.0 * (b - c) + d - a)))
+        }
+    }
+    t[t.len - 1].1
+}
+
+/// Nearest dot scattered over a dome: distance along the surface, and that dot's own 0..1 number.
+/// `th` is the angle down from the top and `ph` the angle around it.
+pub fn dots(th: f32, ph: f32, gap: f32, seed: i32) -> (f32, f32) {
+    let ring: i32 = (th / gap).round().to_i32()
+    let (best, id): (f32, f32) = (9.0, 0.0)
+    for di: i32 in -1..2 {
+        let i: i32 = ring + di
+        if i < 0 { continue }
+        let at: f32 = i.to_f32() * gap
+        let n: f32 = max((2.0 * PI * std.f32.sin(at) / gap).round(), 1.0)
+        let turn: f32 = rand(i, seed) + ph / (2.0 * PI) + 1.0
+        let j: i32 = (turn * n).floor().to_i32()
+        for dj: i32 in -1..2 {
+            let (cell, m) = (j + dj, n.to_i32())
+            let key: i32 = ((cell % m) + m) % m
+            let (a, b) = (rand(key + i * 131, seed + 1), rand(key + i * 131, seed + 2))
+            let across: f32 = (turn - (cell.to_f32() + 0.5 + (a - 0.5) * 0.6) / n) * 2.0 * PI * std.f32.sin(th)
+            let d: f32 = hyp(across, th - at - (b - 0.5) * 0.6 * gap)
+            if d < best {
+                best = d
+                id = rand(key + i * 131, seed + 3)
+            }
+        }
+    }
+    (best, id)
+}
