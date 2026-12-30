@@ -14,17 +14,19 @@ This is an independent project. It is not made or endorsed by the makers of Bloo
 
 ## Play
 
-Get it from the [Releases](https://github.com/kappa-yashi/mycomachia/releases) page. It is free, needs no installation and works without internet.
+Get it from the [Releases](https://github.com/kappa-yashi/mycomachia/releases) page. It is free and works without internet.
 
 - **`Mycomachia.exe`** for Windows 10 and 11. The file is not signed, so Windows may warn the first time: **More info**, then **Run anyway**. It uses the WebView2 runtime, which Windows 11 and up to date Windows 10 already have.
-- **`Mycomachia.html`** for everything else. Open it with a double click in a browser with WebGL2.
+- **`mycomachia_0.1.0_all.deb`** for Linux Mint 22, Ubuntu 24.04, Debian 12 and later. Open it with a double click, or `sudo apt install ./mycomachia_0.1.0_all.deb`.
+- **`mycomachia-0.1.0-linux.tar.gz`** for Arch, Omarchy, Fedora and the rest. Unpack it and run `./install.sh`, which adds the game to your menu without root. It needs Python with GTK 3, WebKitGTK 4.1 and the GStreamer "good" plugins; if something is missing, `./mycomachia` prints the install command.
+- **`Mycomachia.html`** for macOS and everything else. Open it with a double click in a browser with WebGL2.
 
 What is in it:
 
 - Play the computer at three levels, or a friend on the same screen
 - The full rules: castling, en passant, promotion, stalemate, the fifty move rule, threefold repetition and too little material
 - Undo, a move list, board turning, day and night
-- Mouse, touch or keyboard: arrow keys choose a square, Enter moves. `F11` is full screen in the Windows version
+- Mouse, touch or keyboard: arrow keys choose a square, Enter moves. `F11` is full screen in the Windows and Linux versions
 - Your game is kept when you close it
 
 ## How it was made
@@ -37,13 +39,14 @@ What is in it:
 
 **The picture is plain WebGL2**, with no engine and no libraries. The forest is a 360° panorama that also lights the scene: it gives the sun its direction, the pieces their reflections and the board its ground.
 
-**The Windows version** is a small Go program that shows the same page in a window of its own.
+**The Windows version** is a small Go program that shows the same page in a window of its own. **The Linux version** does the same with a short Python script and WebKitGTK.
 
 | Folder | What is in it |
 |---|---|
 | `blood/` | Shapes, pieces, mesher, chess rules, opponent and tests, in Blood |
 | `web/` | The game page, pictures, music, fonts and the build script |
 | `windows/` | The Windows window around it |
+| `linux/` | The Linux window around it, and its packages |
 
 ## Build it yourself
 
@@ -74,15 +77,18 @@ GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o M
 
 `go run ./res` writes the icon and version details, so run it before setting `GOOS`. On Windows, leave `GOOS` and `GOARCH` out.
 
+For the Linux packages, on Debian, Ubuntu or Mint: `./linux/build.sh`
+
 ## Tested on
 
 - The Windows program: played by hand
 - The page in Chromium, opened from the disk with no internet, at desktop and phone sizes
-- Not tested yet: Firefox, Safari, real phones, Linux and macOS desktops
+- Both Linux packages on Ubuntu 24.04 with a virtual screen: a game, sound, full screen and the saved game
+- Not tested yet: Linux on a real desktop, Wayland, Arch, Fedora, Firefox, Safari, real phones and macOS
 
 ## Privacy
 
-The game sends nothing anywhere. Your game and settings stay on your computer: in the browser, or for the Windows version in `%LocalAppData%\kappa.yashi\Mycomachia`.
+The game sends nothing anywhere. Your game and settings stay on your computer: in the browser, or for the Windows version in `%LocalAppData%\kappa.yashi\Mycomachia`, for the Linux version in `~/.local/share/mycomachia`.
 
 ## Credits and licences
 

@@ -1,0 +1,97 @@
+#!/usr/bin/python3
+"""Mycomachia for Linux: one window around the game page, shown with the system's WebKitGTK."""
+import os
+import sys
+
+try:
+    import gi
+
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("WebKit2", "4.1")
+    from gi.repository import Gdk, GLib, Gtk, WebKit2
+except (ImportError, ValueError) as err:
+    sys.exit(
+        f"Mycomachia needs GTK 3 and WebKitGTK 4.1 for Python: {err}\n"
+        "Debian, Ubuntu, Mint: sudo apt install python3-gi gir1.2-webkit2-4.1 gstreamer1.0-plugins-good\n"
+        "Arch:                 sudo pacman -S python-gobject webkit2gtk-4.1 gst-plugins-good\n"
+        "Fedora:               sudo dnf install python3-gobject webkit2gtk4.1 gstreamer1-plugins-good"
+    )
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+PLACES = (HERE, os.path.join(HERE, "..", "share", "mycomachia"))
+DARK = Gdk.RGBA(0.07, 0.06, 0.11, 1)
+SCRIPT = """
+window.hostFull = () => webkit.messageHandlers.full.postMessage('');
+addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault() }, { passive: false, capture: true });
+"""
+
+
+def find(name):
+    for place in PLACES:
+        path = os.path.realpath(os.path.join(place, name))
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def main():
+    page = find("Mycomachia.html")
+    if not page:
+        sys.exit("Mycomachia.html is missing. Keep it beside this program.")
+    GLib.set_prgname("mycomachia")
+    GLib.set_application_name("Mycomachia")
+
+    # the saved game stays with the person's own files
+    data = WebKit2.WebsiteDataManager(
+        base_data_directory=os.path.join(GLib.get_user_data_dir(), "mycomachia"),
+        base_cache_directory=os.path.join(GLib.get_user_cache_dir(), "mycomachia"),
+    )
+    content = WebKit2.UserContentManager()
+    content.add_script(WebKit2.UserScript.new(SCRIPT, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
+    view = WebKit2.WebView(
+        web_context=WebKit2.WebContext.new_with_website_data_manager(data),
+        user_content_manager=content,
+        website_policies=WebKit2.WebsitePolicies(autoplay=WebKit2.AutoplayPolicy.ALLOW),
+    )
+    settings = view.get_settings()
+    settings.set_enable_webgl(True)
+    settings.set_enable_webaudio(True)
+    settings.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.ALWAYS)
+    settings.set_enable_developer_extras("--debug" in sys.argv)
+    settings.set_enable_write_console_messages_to_stdout("--debug" in sys.argv)
+    view.set_background_color(DARK)
+    view.connect("context-menu", lambda *_: True)
+
+    window = Gtk.Window(title="Mycomachia")
+    window.set_default_size(1280, 800)
+    window.set_size_request(400, 500)
+    icon = find("mycomachia.png")
+    if icon:
+        window.set_icon_from_file(icon)
+    else:
+        window.set_icon_name("mycomachia")
+    window.add(view)
+    window.connect("destroy", Gtk.main_quit)
+    window.maximize()
+
+    full = [False]
+
+    def toggle(*_):
+        window.unfullscreen() if full[0] else window.fullscreen()
+
+    def state(_, event):
+        full[0] = bool(event.new_window_state & Gdk.WindowState.FULLSCREEN)
+
+    window.connect("window-state-event", state)
+    content.connect("script-message-received::full", toggle)
+    content.register_script_message_handler("full")
+
+    view.load_uri(GLib.filename_to_uri(page, None))
+    window.show_all()
+    view.grab_focus()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

@@ -2,6 +2,7 @@ dist/
 windows/Mycomachia.html
 windows/*.exe
 windows/*.syso
+linux/Mycomachia.html
 __pycache__/
 .DS_Store
 Thumbs.db

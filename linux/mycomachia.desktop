@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Mycomachia
+GenericName=Chess
+Comment=3D chess with mushroom pieces in a fairy tale forest
+Comment[el]=Τρισδιάστατο σκάκι με μανιτάρια σε παραμυθένιο δάσος
+Exec=mycomachia
+Icon=mycomachia
+Terminal=false
+Categories=Game;BoardGame;
+Keywords=chess;mushroom;board;
+StartupWMClass=mycomachia
