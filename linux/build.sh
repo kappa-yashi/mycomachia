@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds dist/mycomachia_VERSION_all.deb and dist/mycomachia-VERSION-linux.tar.gz. Run web/build.py first. Needs dpkg-deb.
 set -e
-version=0.1.0
+version=0.2.0
 cd "$(dirname "$0")/.."
 page=dist/Mycomachia.html
 [ -f "$page" ] || { echo "Run: python3 web/build.py"; exit 1; }
@@ -27,7 +27,7 @@ Section: games
 Priority: optional
 Homepage: https://github.com/kappa-yashi/mycomachia
 Description: 3D chess with mushroom pieces in a fairy tale forest
- Play the computer at three levels or a friend on the same screen, by day or
+ Play the computer at five levels or a friend on the same screen, by day or
  by night. Works without internet.
 END
 find "$d" -type d -exec chmod 755 {} +

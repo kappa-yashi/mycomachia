@@ -316,7 +316,7 @@ struct Known { key: u64, m: u32, score: i32, depth: i32, bound: u32 }
 
 struct Mind { table: Vec<Known>, past: Vec<u64>, quiet: Vec<i32>, killers: [u32; 160], nodes: u32, limit: u32, out: bool }
 
-const TABLE: u64 = 131072
+const TABLE: u64 = 1048576
 
 fn rank(m: Mind, p: Pos, hint: u32, ply: u64, mut list: [u32], mut score: [i32], n: u64) {
     for i: u64 in 0..n {
