@@ -36,6 +36,7 @@ var (
 	setPlacement      = user32.NewProc("SetWindowPlacement")
 	monitorFromWindow = user32.NewProc("MonitorFromWindow")
 	getMonitorInfo    = user32.NewProc("GetMonitorInfoW")
+	postMessage       = user32.NewProc("PostMessageW")
 )
 
 type placement struct {
@@ -122,6 +123,8 @@ func main() {
 		frame      = 0x00CF0000   // WS_OVERLAPPEDWINDOW
 		changed    = 0x0020 | 0x0200
 	)
+	// Quit in the menu does what the window's own X does
+	_ = w.Bind("hostQuit", func() { postMessage.Call(hwnd, 0x0010, 0, 0) })
 	_ = w.Bind("hostFull", func() {
 		w.Dispatch(func() {
 			if full {

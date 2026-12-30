@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds dist/mycomachia_VERSION_all.deb and dist/mycomachia-VERSION-linux.tar.gz. Run web/build.py first. Needs dpkg-deb.
 set -e
-version=0.2.0
+version=0.2.1
 cd "$(dirname "$0")/.."
 page=dist/Mycomachia.html
 [ -f "$page" ] || { echo "Run: python3 web/build.py"; exit 1; }

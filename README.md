@@ -17,8 +17,8 @@ This is an independent project. It is not made or endorsed by the makers of Bloo
 Get it from the [Releases](https://github.com/kappa-yashi/mycomachia/releases) page. It is free and works without internet.
 
 - **`Mycomachia.exe`** for Windows 10 and 11. The file is not signed, so Windows may warn the first time: **More info**, then **Run anyway**. It uses the WebView2 runtime, which Windows 11 and up to date Windows 10 already have.
-- **`mycomachia_0.2.0_all.deb`** for Linux Mint 22, Ubuntu 24.04, Debian 12 and later. Open it with a double click, or `sudo apt install ./mycomachia_0.2.0_all.deb`.
-- **`mycomachia-0.2.0-linux.tar.gz`** for Arch, Omarchy, Fedora and the rest. Unpack it and run `./install.sh`, which adds the game to your menu without root. It needs Python with GTK 3, WebKitGTK 4.1 and the GStreamer "good" plugins; if something is missing, `./mycomachia` prints the install command.
+- **`mycomachia_0.2.1_all.deb`** for Linux Mint 22, Ubuntu 24.04, Debian 12 and later. Open it with a double click, or `sudo apt install ./mycomachia_0.2.1_all.deb`.
+- **`mycomachia-0.2.1-linux.tar.gz`** for Arch, Omarchy, Fedora and the rest. Unpack it and run `./install.sh`, which adds the game to your menu without root. It needs Python with GTK 3, WebKitGTK 4.1 and the GStreamer "good" plugins; if something is missing, `./mycomachia` prints the install command.
 - **`Mycomachia.html`** for macOS and everything else. Open it with a double click in a browser with WebGL2.
 
 What is in it:
@@ -26,7 +26,7 @@ What is in it:
 - Play a friend on the same screen, or the computer. You choose how many moves it looks ahead: 2, 4, 6, 8 or 12
 - The full rules: castling, en passant, promotion, stalemate, the fifty move rule, threefold repetition and too little material
 - Undo, a move list, board turning, day and night
-- Mouse, touch or keyboard: arrow keys choose a square, Enter moves. `F11` is full screen in the Windows and Linux versions
+- Mouse, touch or keyboard: arrow keys choose a square, Enter moves. `F11` is full screen in the Windows and Linux versions, and Quit is in the main menu
 - Your game is kept when you close it
 
 ## How it was made
